@@ -1,0 +1,1576 @@
+// ==UserScript==
+// @name         Asistenepus
+// @namespace    https://meditoons.my.id
+// @version      1.0.0
+// @description  Asisten Epus
+// @author       dr. Said (Bot ePuskesmas)
+// @match        https://*.epuskesmas.id/*
+// @grant        GM_addStyle
+// @grant        GM_setValue
+// @grant        GM_getValue
+// @run-at       document-end
+// ==/UserScript==
+
+(function () {
+  'use strict';
+
+  // =========================================================================
+  // 1. INJEKSI STYLESHEET CSS (RESPONSIF & DRAGGABLE)
+  // =========================================================================
+  const CSS_STYLES = `
+    /* Overlay Toolbar Umum (Draggable Floating Window) */
+    #ep-queue-monitor, #ep-anamnesa-toolbar, #ep-diagnosa-toolbar, #ep-resep-toolbar {
+      position: fixed;
+      top: 65px;
+      right: 15px;
+      z-index: 999999;
+      width: 430px;
+      max-width: calc(100vw - 20px);
+      max-height: 88vh;
+      background: #0f172a;
+      color: #f8fafc;
+      border-radius: 14px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(56, 189, 248, 0.4);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 12px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transition: box-shadow 0.2s ease, max-height 0.3s ease;
+      touch-action: auto;
+    }
+
+    #ep-queue-monitor.minimized, #ep-anamnesa-toolbar.minimized, #ep-diagnosa-toolbar.minimized, #ep-resep-toolbar.minimized {
+      width: 250px;
+      max-height: 44px;
+    }
+
+    #ep-queue-monitor.minimized .ep-qm-body,
+    #ep-anamnesa-toolbar.minimized .ep-at-body,
+    #ep-diagnosa-toolbar.minimized .ep-at-body,
+    #ep-resep-toolbar.minimized .ep-at-body {
+      display: none;
+    }
+
+    /* Header Berfungsi Sebagai Drag Handle (Mouse & Touch) */
+    .ep-at-header, .ep-qm-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: linear-gradient(135deg, #1e293b, #0f172a);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      cursor: grab;
+      user-select: none;
+      touch-action: none; /* Cegah scrolling saat men-drag floating window di HP */
+    }
+    .ep-at-header:active, .ep-qm-header:active {
+      cursor: grabbing;
+      background: linear-gradient(135deg, #0f172a, #1e293b);
+    }
+
+    .ep-at-title, .ep-qm-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+      color: #38bdf8;
+      font-size: 13px;
+      pointer-events: none;
+    }
+
+    .ep-qm-badge {
+      background: #38bdf8;
+      color: #0f172a;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 20px;
+    }
+    .ep-qm-badge.empty { background: #64748b; color: #fff; }
+
+    .ep-at-body, .ep-qm-body {
+      padding: 10px 12px;
+      overflow-y: auto;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .ep-category-selector {
+      display: flex;
+      gap: 4px;
+      background: #1e293b;
+      padding: 4px;
+      border-radius: 8px;
+    }
+
+    .ep-cat-btn {
+      flex: 1;
+      background: transparent;
+      color: #94a3b8;
+      border: none;
+      padding: 6px 2px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .ep-cat-btn.active {
+      background: #0284c7;
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(2, 132, 199, 0.4);
+    }
+
+    .ep-search-box {
+      width: 100%;
+      background: #0f172a;
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      color: #38bdf8;
+      padding: 7px 10px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      margin-bottom: 4px;
+      box-sizing: border-box;
+    }
+    .ep-search-box:focus {
+      outline: none;
+      border-color: #38bdf8;
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.3);
+      background: #1e293b;
+    }
+
+    .ep-select-dropdown {
+      width: 100%;
+      background: #1e293b;
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      color: #f8fafc;
+      padding: 7px 8px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      outline: none;
+    }
+    .ep-select-dropdown optgroup { background: #0f172a; color: #38bdf8; font-weight: 800; }
+    .ep-select-dropdown option { background: #1e293b; color: #f8fafc; }
+
+    .ep-field-group { display: flex; flex-direction: column; gap: 2px; }
+    .ep-field-label { display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; font-weight: 700; color: #cbd5e1; }
+
+    .ep-textarea, .ep-input-text {
+      width: 100%;
+      background: #1e293b;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #f8fafc;
+      padding: 6px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      box-sizing: border-box;
+      font-family: inherit;
+    }
+    .ep-textarea:focus, .ep-input-text:focus {
+      outline: none;
+      border-color: #38bdf8;
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+    }
+
+    .ep-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 6px; }
+    .ep-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+
+    .ep-btn-fill-primary {
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #fff;
+      border: none;
+      padding: 9px 12px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      font-weight: 800;
+      cursor: pointer;
+      text-align: center;
+      box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
+      transition: all 0.2s;
+    }
+    .ep-btn-fill-primary:hover { filter: brightness(1.15); transform: translateY(-1px); }
+
+    .ep-action-row { display: flex; gap: 6px; }
+    .ep-btn-secondary {
+      flex: 1;
+      background: #0284c7;
+      color: #fff;
+      border: none;
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 10.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .ep-btn-secondary:hover { background: #0369a1; }
+
+    .ep-btn-danger-sm {
+      background: transparent;
+      color: #f87171;
+      border: 1px solid rgba(248, 113, 113, 0.4);
+      padding: 6px 8px;
+      border-radius: 6px;
+      font-size: 10.5px;
+      cursor: pointer;
+    }
+    .ep-btn-danger-sm:hover { background: rgba(248, 113, 113, 0.15); }
+
+    .ep-btn-add-new {
+      background: #1e293b;
+      border: 1px dashed #38bdf8;
+      color: #38bdf8;
+      padding: 3px 6px;
+      border-radius: 5px;
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .ep-toast-msg {
+      padding: 6px 10px;
+      border-radius: 6px;
+      background: #065f46;
+      color: #a7f3d0;
+      font-size: 10.5px;
+      text-align: center;
+      display: none;
+    }
+
+    .ep-quick-icd-grid { display: flex; flex-wrap: wrap; gap: 4px; }
+    .ep-icd-chip {
+      background: #1e293b;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: #cbd5e1;
+      padding: 4px 7px;
+      border-radius: 5px;
+      font-size: 10px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .ep-icd-chip:hover { background: #0284c7; color: #fff; border-color: #38bdf8; }
+
+    /* Antrean Card */
+    .ep-patient-card {
+      background: #1e293b;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .ep-patient-card-header { display: flex; justify-content: space-between; align-items: center; }
+    .ep-patient-antrean { font-size: 10px; font-weight: 700; color: #94a3b8; background: #0f172a; padding: 2px 5px; border-radius: 4px; }
+    .ep-patient-poli { font-size: 10px; font-weight: 700; color: #38bdf8; background: rgba(56, 189, 248, 0.15); padding: 2px 6px; border-radius: 4px; }
+    .ep-patient-name { font-size: 12px; font-weight: 700; color: #f8fafc; }
+    .ep-patient-meta { display: flex; justify-content: space-between; font-size: 10px; color: #cbd5e1; }
+    .ep-btn-layani {
+      background: linear-gradient(135deg, #0284c7, #0369a1);
+      color: #fff;
+      border: none;
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 10.5px;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+      margin-top: 2px;
+    }
+
+    /* Responsif Layar HP / Mobile Kiwi Browser */
+    @media (max-width: 600px) {
+      #ep-queue-monitor, #ep-anamnesa-toolbar, #ep-diagnosa-toolbar, #ep-resep-toolbar {
+        top: 10px !important;
+        right: 8px !important;
+        width: calc(100vw - 16px) !important;
+        max-width: calc(100vw - 16px) !important;
+        max-height: 82vh !important;
+      }
+      .ep-grid-3 { grid-template-columns: 1fr 1fr 1fr; }
+    }
+  `;
+
+  if (typeof GM_addStyle !== 'undefined') {
+    GM_addStyle(CSS_STYLES);
+  } else {
+    const styleEl = document.createElement('style');
+    styleEl.textContent = CSS_STYLES;
+    (document.head || document.documentElement).appendChild(styleEl);
+  }
+
+  // =========================================================================
+  // HELPER: MEMBUAT FLOATING WINDOW DAPAT DIGERAKKAN (MOUSE & TOUCH/MOBILE)
+  // =========================================================================
+  function makeDraggable(panel, header) {
+    if (!panel || !header) return;
+
+    let isDragging = false;
+    let startX = 0, startY = 0;
+    let initialLeft = 0, initialTop = 0;
+
+    // 1. Desktop Mouse Dragging
+    header.addEventListener('mousedown', (e) => {
+      if (e.target.tagName === 'BUTTON' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      isDragging = true;
+      startX = e.clientX;
+      startY = e.clientY;
+
+      const rect = panel.getBoundingClientRect();
+      initialLeft = rect.left;
+      initialTop = rect.top;
+
+      panel.style.left = `${initialLeft}px`;
+      panel.style.top = `${initialTop}px`;
+      panel.style.right = 'auto';
+      panel.style.bottom = 'auto';
+
+      function onMouseMove(moveEvent) {
+        if (!isDragging) return;
+        const dx = moveEvent.clientX - startX;
+        const dy = moveEvent.clientY - startY;
+        let newLeft = initialLeft + dx;
+        let newTop = initialTop + dy;
+
+        newLeft = Math.max(5, Math.min(window.innerWidth - panel.offsetWidth - 5, newLeft));
+        newTop = Math.max(5, Math.min(window.innerHeight - 45, newTop));
+
+        panel.style.left = `${newLeft}px`;
+        panel.style.top = `${newTop}px`;
+      }
+
+      function onMouseUp() {
+        isDragging = false;
+        document.removeEventListener('mousemove', onMouseMove);
+        document.removeEventListener('mouseup', onMouseUp);
+      }
+
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseup', onMouseUp);
+    });
+
+    // 2. Mobile Touch Dragging (Kiwi Browser / Android)
+    header.addEventListener('touchstart', (e) => {
+      if (e.target.tagName === 'BUTTON' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      const touch = e.touches[0];
+      isDragging = true;
+      startX = touch.clientX;
+      startY = touch.clientY;
+
+      const rect = panel.getBoundingClientRect();
+      initialLeft = rect.left;
+      initialTop = rect.top;
+
+      panel.style.left = `${initialLeft}px`;
+      panel.style.top = `${initialTop}px`;
+      panel.style.right = 'auto';
+      panel.style.bottom = 'auto';
+
+      function onTouchMove(moveEvent) {
+        if (!isDragging) return;
+        const moveTouch = moveEvent.touches[0];
+        const dx = moveTouch.clientX - startX;
+        const dy = moveTouch.clientY - startY;
+        let newLeft = initialLeft + dx;
+        let newTop = initialTop + dy;
+
+        newLeft = Math.max(5, Math.min(window.innerWidth - panel.offsetWidth - 5, newLeft));
+        newTop = Math.max(5, Math.min(window.innerHeight - 45, newTop));
+
+        panel.style.left = `${newLeft}px`;
+        panel.style.top = `${newTop}px`;
+        moveEvent.preventDefault(); // Cegah scrolling layar saat menggeser toolbar
+      }
+
+      function onTouchEnd() {
+        isDragging = false;
+        document.removeEventListener('touchmove', onTouchMove);
+        document.removeEventListener('touchend', onTouchEnd);
+      }
+
+      document.addEventListener('touchmove', onTouchMove, { passive: false });
+      document.addEventListener('touchend', onTouchEnd);
+    }, { passive: true });
+  }
+
+  // =========================================================================
+  // ROUTING & OBSERVER HALAMAN e-PUSKESMAS
+  // =========================================================================
+  const currentUrl = window.location.href;
+
+  if (currentUrl.includes('/pelayanan') && !currentUrl.includes('/pelayanan/')) {
+    initQueueMonitor();
+  }
+  if (currentUrl.includes('/anamnesa')) {
+    initAnamnesaDirectEditor();
+  }
+  if (currentUrl.includes('/diagnosa') || currentUrl.includes('/pelayanan/diagnosa') || document.querySelector('input[name="ambil_diagnosa_bpjs"]')) {
+    initDiagnosaManager();
+  }
+  if (currentUrl.includes('/resep') || currentUrl.includes('/pelayanan/resep') || document.querySelector('input[name="obat_nama"]')) {
+    initResepManager();
+  }
+
+  const pageObserver = new MutationObserver(() => {
+    if (document.querySelector('input[name="obat_nama"]') && !document.getElementById('ep-resep-toolbar')) {
+      initResepManager();
+    }
+    if (document.querySelector('input[name="ambil_diagnosa_bpjs"]') && !document.getElementById('ep-diagnosa-toolbar')) {
+      initDiagnosaManager();
+    }
+    if ((document.querySelector('textarea#keluhan') || document.querySelector('input#sistole')) && !document.getElementById('ep-anamnesa-toolbar')) {
+      initAnamnesaDirectEditor();
+    }
+  });
+  pageObserver.observe(document.body, { childList: true, subtree: true });
+
+  // =========================================================================
+  // MODUL 1: MONITOR ANTREAN PASIEN (/pelayanan)
+  // =========================================================================
+  function initQueueMonitor() {
+    const REFRESH_INTERVAL_SECONDS = 10;
+    let countdown = REFRESH_INTERVAL_SECONDS;
+    let timerId = null;
+    let isAutoRefreshActive = sessionStorage.getItem('ep_auto_refresh_active') !== 'false';
+
+    renderQueueHUD();
+
+    let attempts = 0;
+    const limitInterval = setInterval(() => {
+      attempts++;
+      const success = forceLimitTo100();
+      if (success || attempts > 15) {
+        clearInterval(limitInterval);
+        setTimeout(scanWhitePatients, 800);
+      }
+    }, 500);
+
+    if (timerId) clearInterval(timerId);
+    timerId = setInterval(() => {
+      if (!isAutoRefreshActive) return;
+      countdown--;
+      const timerEl = document.getElementById('ep-timer-display');
+      if (timerEl) timerEl.innerText = `⏱️ ${countdown}s`;
+
+      if (countdown <= 0) {
+        countdown = REFRESH_INTERVAL_SECONDS;
+        forceLimitTo100();
+        const cariBtn = document.getElementById('button_cari') || document.querySelector('button[id*="cari"]');
+        if (cariBtn) {
+          cariBtn.click();
+          setTimeout(scanWhitePatients, 1200);
+        } else {
+          window.location.reload();
+        }
+      }
+    }, 1000);
+
+    function forceLimitTo100() {
+      let changed = false;
+      try {
+        const $ = window.$ || window.jQuery;
+        if ($) {
+          $('select').each(function () {
+            const $sel = $(this);
+            if ($sel.find('option[value="100"], option:contains("100")').length > 0 && $sel.val() != '100') {
+              $sel.val('100').trigger('change');
+              changed = true;
+            }
+          });
+        }
+      } catch (e) {}
+      document.querySelectorAll('select').forEach(sel => {
+        const opt100 = Array.from(sel.options).find(o => o.value == '100' || o.text.trim() == '100');
+        if (opt100 && sel.value != '100') {
+          sel.value = '100';
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          changed = true;
+        }
+      });
+      return changed;
+    }
+
+    function renderQueueHUD() {
+      const old = document.getElementById('ep-queue-monitor');
+      if (old) old.remove();
+
+      const hud = document.createElement('div');
+      hud.id = 'ep-queue-monitor';
+      hud.innerHTML = `
+        <div class="ep-qm-header" id="ep-qm-header">
+          <div class="ep-qm-title">
+            <span>🩺 Antrean Pasien Putih</span>
+            <span class="ep-qm-badge" id="ep-white-count">0</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <div id="ep-timer-display" style="font-size:11px; color:#38bdf8; font-weight:700;">⏱️ 10s</div>
+            <button id="ep-qm-min-btn" style="background:transparent; border:none; color:#fff; font-size:16px; cursor:pointer;">_</button>
+          </div>
+        </div>
+        <div class="ep-qm-body">
+          <div style="display:flex; justify-content:space-between; align-items:center; background:#1e293b; padding:6px 10px; border-radius:6px;">
+            <span style="font-size:11px; color:#cbd5e1;">🔄 Auto-Refresh 100 Data</span>
+            <button id="ep-toggle-refresh" style="background:#0284c7; color:#fff; border:none; padding:3px 8px; border-radius:4px; font-size:10.5px; font-weight:700; cursor:pointer;">
+              ${isAutoRefreshActive ? '⏸️ Jeda' : '▶️ Aktifkan'}
+            </button>
+          </div>
+          <div id="ep-patient-list-container" style="display:flex; flex-direction:column; gap:6px;">
+            <div style="text-align:center; padding:12px; color:#94a3b8;">Memindai antrean...</div>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(hud);
+
+      makeDraggable(hud, document.getElementById('ep-qm-header'));
+
+      document.getElementById('ep-qm-min-btn').onclick = (e) => {
+        e.stopPropagation();
+        hud.classList.toggle('minimized');
+      };
+      document.getElementById('ep-toggle-refresh').onclick = () => {
+        isAutoRefreshActive = !isAutoRefreshActive;
+        sessionStorage.setItem('ep_auto_refresh_active', isAutoRefreshActive ? 'true' : 'false');
+        document.getElementById('ep-toggle-refresh').innerText = isAutoRefreshActive ? '⏸️ Jeda' : '▶️ Aktifkan';
+        countdown = REFRESH_INTERVAL_SECONDS;
+      };
+    }
+
+    function scanWhitePatients() {
+      const listContainer = document.getElementById('ep-patient-list-container');
+      const badgeEl = document.getElementById('ep-white-count');
+      if (!listContainer) return;
+
+      const rows = document.querySelectorAll('table tbody tr');
+      const whitePatients = [];
+
+      rows.forEach((tr, index) => {
+        const cells = tr.querySelectorAll('td');
+        if (cells.length < 10) return;
+
+        const rowText = tr.innerText.toUpperCase();
+        const styleBg = tr.style.backgroundColor || '';
+        const className = tr.className.toLowerCase();
+
+        const isHijau = rowText.includes('PULANG') || rowText.includes('RUJUK') || className.includes('success') || styleBg.includes('rgb(212') || styleBg.includes('rgb(232');
+        const isMerahInap = rowText.includes('-INAP') || className.includes('danger') || styleBg.includes('rgb(248') || styleBg.includes('rgb(255, 235');
+
+        if (!isHijau && !isMerahInap) {
+          const noAntrean = cells[1]?.innerText?.trim() || `Antrean #${index + 1}`;
+          const poli = cells[2]?.innerText?.trim() || 'POLI';
+          
+          let namaHtml = cells[9]?.innerHTML || cells[9]?.innerText || '';
+          const tempDiv = document.createElement('div');
+          tempDiv.innerHTML = namaHtml;
+          tempDiv.querySelectorAll('.label, .flex-main-kronis, b, li').forEach(el => el.remove());
+          let namaBersih = tempDiv.innerText.trim().split('\n')[0].replace('Skrining Visual', '').replace(':', '').trim() || 'Pasien';
+
+          const umurTahun = cells[12]?.innerText?.trim() || '';
+          const umurBulan = cells[13]?.innerText?.trim() || '';
+          const usia = umurTahun ? `${umurTahun} ${umurBulan}`.trim() : 'Usia -';
+          const actionLink = tr.querySelector('a, button, .btn');
+
+          whitePatients.push({ rowElement: tr, noAntrean, poli, nama: namaBersih, usia, actionLink });
+        }
+      });
+
+      if (badgeEl) badgeEl.innerText = whitePatients.length;
+
+      if (whitePatients.length === 0) {
+        listContainer.innerHTML = `<div style="text-align:center; padding:16px; color:#94a3b8;">🎉 Semua Pasien Sudah Dilayani!</div>`;
+        return;
+      }
+
+      let html = '';
+      whitePatients.forEach((p, idx) => {
+        html += `
+          <div class="ep-patient-card">
+            <div class="ep-patient-card-header">
+              <span class="ep-patient-antrean">${p.noAntrean}</span>
+              <span class="ep-patient-poli">${p.poli}</span>
+            </div>
+            <div class="ep-patient-name">${p.nama}</div>
+            <div class="ep-patient-meta">
+              <span>🎂 ${p.usia}</span>
+              <span style="color:#facc15;">⏳ Belum Dilayani</span>
+            </div>
+            <button class="ep-btn-layani" data-patient-index="${idx}">⚡ Layani Pasien Ini</button>
+          </div>
+        `;
+      });
+      listContainer.innerHTML = html;
+
+      listContainer.querySelectorAll('.ep-btn-layani').forEach(btn => {
+        btn.onclick = function () {
+          const idx = parseInt(this.getAttribute('data-patient-index'), 10);
+          const target = whitePatients[idx];
+          if (target) {
+            if (target.actionLink) target.actionLink.click();
+            else target.rowElement.click();
+          }
+        };
+      });
+    }
+  }
+
+  // =========================================================================
+  // MODUL 2: DIRECT INLINE-EDITABLE e-RM TEMPLATES + TB, BB, LP (/anamnesa)
+  // =========================================================================
+  function initAnamnesaDirectEditor() {
+    const STORAGE_KEY = 'ep_custom_templates_v15';
+
+    const CATEGORY_VITALS = {
+      dewasa: { label: '👨 Dewasa', sistole: 115, diastole: 75, nadi: 80, nafas: 20, suhu: 36.5, saturasi: 98, tb: 160, bb: 56, lp: 78, caraUkur: 'berdiri' },
+      anak: { label: '🧒 Anak', sistole: 95, diastole: 60, nadi: 95, nafas: 24, suhu: 36.6, saturasi: 98, tb: 110, bb: 20, lp: 55, caraUkur: 'berdiri' },
+      bayi: { label: '👶 Bayi / Balita', sistole: 80, diastole: 50, nadi: 120, nafas: 32, suhu: 36.7, saturasi: 99, tb: 65, bb: 7.5, lp: 42, caraUkur: 'telentang' }
+    };
+
+    const DEFAULT_TEMPLATES = {
+      gea: { group: '1. Penyakit Infeksi & Tropis', title: 'A09.9 – Gastroenteritis Akut (GEA) / Diare Akut', keluhanUtama: 'BAB cair sejak 1 hari', keluhanTambahan: 'Mulas, mual, lemas', lamaHari: 1, suhu: 37.2, edukasi: 'Banyak minum air putih/oralit, makan makanan lunak, istirahat cukup.' },
+      tifoid: { group: '1. Penyakit Infeksi & Tropis', title: 'A01.0 – Demam Tifoid / Tifus', keluhanUtama: 'Demam naik turun terutama malam hari', keluhanTambahan: 'Pusing, mual, lemas, nafsu makan turun', lamaHari: 5, suhu: 38.4, edukasi: 'Istirahat total, diet makanan lunak/bubur, minum obat teratur.' },
+      dengue: { group: '1. Penyakit Infeksi & Tropis', title: 'A90 – Demam Dengue (DD)', keluhanUtama: 'Demam tinggi sejak 3 hari', keluhanTambahan: 'Nyeri sendi, pegal-pegal, pusing, mual', lamaHari: 3, suhu: 38.8, edukasi: 'Banyak minum air/jus, kompres hangat, kontrol bila demam berlanjut.' },
+      tb_paru: { group: '1. Penyakit Infeksi & Tropis', title: 'A15.3 – Tuberkulosis (TB) Paru', keluhanUtama: 'Batuk berdahak lama', keluhanTambahan: 'Keringat malam, lemas, berat badan turun', lamaHari: 21, suhu: 37.4, edukasi: 'Minum obat OAT rutin tiap hari sampai tuntas, selalu pakai masker.' },
+      varisela: { group: '1. Penyakit Infeksi & Tropis', title: 'B01 – Varisela / Cacar Air', keluhanUtama: 'Bintil berair di badan', keluhanTambahan: 'Gatal, demam sumeng, badan pegal', lamaHari: 3, suhu: 37.8, edukasi: 'Jangan digaruk, gunakan bedak salisil/kalamin, istirahat di rumah.' },
+      herpes_zoster: { group: '1. Penyakit Infeksi & Tropis', title: 'B02 – Herpes Zoster', keluhanUtama: 'Lenting berair pada kulit', keluhanTambahan: 'Nyeri dan perih seperti terbakar', lamaHari: 3, suhu: 37.0, edukasi: 'Minum obat teratur, jaga lenting tetap bersih dan kering.' },
+      hfmd: { group: '1. Penyakit Infeksi & Tropis', title: 'B08.4 – Flu Singapura / Hand-Foot-Mouth Disease (HFMD)', keluhanUtama: 'Bintil merah di tangan, kaki, dan sariawan di mulut', keluhanTambahan: 'Demam sumeng, sulit makan/minum, rewel', lamaHari: 2, suhu: 37.8, edukasi: 'Beri makanan lunak/cair dingin, minum obat pereda nyeri, jaga hidrasi.' },
+      mumps: { group: '1. Penyakit Infeksi & Tropis', title: 'B26.9 – Mumps / Gondongan', keluhanUtama: 'Bengkak di bawah telinga', keluhanTambahan: 'Nyeri menelan, demam', lamaHari: 2, suhu: 38.0, edukasi: 'Kompres hangat, makan makanan lunak, banyak minum air putih.' },
+      cacingan: { group: '1. Penyakit Infeksi & Tropis', title: 'B82.0 – Kecacingan / Helmintiasis Usus', keluhanUtama: 'Gatal pada anus malam hari', keluhanTambahan: 'Nafsu makan menurun, perut kembung', lamaHari: 14, suhu: 36.5, edukasi: 'Minum obat cacing sesuai anjuran, potong kuku, selalu cuci tangan.' },
+      skabies: { group: '1. Penyakit Infeksi & Tropis', title: 'B86 – Skabies / Kudis', keluhanUtama: 'Gatal di sela-sela jari', keluhanTambahan: 'Bintik merah, makin gatal malam hari', lamaHari: 7, suhu: 36.5, edukasi: 'Oles salep malam hari ke seluruh badan, cuci sprei/pakaian air panas.' },
+
+      common_cold: { group: '2. Respirasi / Saluran Napas', title: 'J00 – Common Cold / Nasofaringitis Akut', keluhanUtama: 'Hidung tersumbat dan bersin', keluhanTambahan: 'Pilek encer, pusing ringan', lamaHari: 2, suhu: 37.2, edukasi: 'Banyak minum air hangat, istirahat cukup, hindari es.' },
+      ispa: { group: '2. Respirasi / Saluran Napas', title: 'J06.9 – ISPA (Infeksi Saluran Pernapasan Akut)', keluhanUtama: 'Batuk dan pilek', keluhanTambahan: 'Demam sumeng, tenggorokan gatal', lamaHari: 3, suhu: 37.5, edukasi: 'Minum obat teratur, istirahat cukup, hindari gorengan/es.' },
+      faringitis: { group: '2. Respirasi / Saluran Napas', title: 'J02.9 – Faringitis Akut', keluhanUtama: 'Nyeri tenggorokan', keluhanTambahan: 'Sakit menelan, demam', lamaHari: 2, suhu: 37.8, edukasi: 'Banyak minum air hangat, hindari makanan pedas dan berminyak.' },
+      tonsilitis: { group: '2. Respirasi / Saluran Napas', title: 'J03.9 – Tonsilitis Akut', keluhanUtama: 'Nyeri menelan', keluhanTambahan: 'Tenggorokan mengganjal, demam', lamaHari: 3, suhu: 38.2, edukasi: 'Makan makanan lunak, habiskan antibiotik, hindari es.' },
+      bronkitis: { group: '2. Respirasi / Saluran Napas', title: 'J20.9 – Bronkitis Akut', keluhanUtama: 'Batuk berdahak', keluhanTambahan: 'Dada sesak, demam sumeng', lamaHari: 5, suhu: 37.6, edukasi: 'Minum obat teratur, perbanyak minum air hangat, hindari asap rokok.' },
+      rinitis_alergi: { group: '2. Respirasi / Saluran Napas', title: 'J30.4 – Rinitis Alergi', keluhanUtama: 'Bersin dan pilek pagi hari', keluhanTambahan: 'Hidung gatal dan tersumbat', lamaHari: 7, suhu: 36.5, edukasi: 'Hindari udara dingin dan debu, pakai jaket/masker saat dingin.' },
+      asma: { group: '2. Respirasi / Saluran Napas', title: 'J45.9 – Asma Bronkial', keluhanUtama: 'Sesak napas dan mengi', keluhanTambahan: 'Batuk, dada terasa berat', lamaHari: 1, suhu: 36.5, edukasi: 'Gunakan obat pelega sesuai anjuran, hindari debu dan kelelahan.' },
+
+      hipertensi_esensial: { group: '3. PTM & Metabolik (Prolanis)', title: 'I10 – Hipertensi Esensial', keluhanUtama: 'Kontrol tensi, tengkuk berat', keluhanTambahan: 'Pusing, lemas', lamaHari: 3, suhu: 36.5, sistoleOverride: 150, diastoleOverride: 90, edukasi: 'Minum obat antihipertensi rutin tiap hari, kurangi garam, kontrol tiap bulan.' },
+      dmt2: { group: '3. PTM & Metabolik (Prolanis)', title: 'E11 – Diabetes Melitus Tipe 2 (DMT2)', keluhanUtama: 'Kontrol gula darah', keluhanTambahan: 'Badan lemas, sering haus', lamaHari: 3, suhu: 36.5, edukasi: 'Minum obat gula teratur, batasi manis/karbohidrat, rawat kebersihan kaki.' },
+      dislipidemia: { group: '3. PTM & Metabolik (Prolanis)', title: 'E78 – Dislipidemia / Kolesterol Tinggi', keluhanUtama: 'Pundak dan leher kaku', keluhanTambahan: 'Pusing, badan pegal', lamaHari: 3, suhu: 36.5, edukasi: 'Minum obat kolesterol malam hari, kurangi gorengan/santan, rutin olahraga.' },
+      hiperurisemia: { group: '3. PTM & Metabolik (Prolanis)', title: 'E79.0 – Hiperurisemia Asimtomatik', keluhanUtama: 'Kontrol asam urat', keluhanTambahan: 'Pegal pada persendian', lamaHari: 7, suhu: 36.5, edukasi: 'Kurangi jeroan, emping, melinjo, dan kacang, banyak minum air putih.' },
+      gout: { group: '3. PTM & Metabolik (Prolanis)', title: 'M10 – Gout Arthritis / Asam Urat', keluhanUtama: 'Nyeri sendi ibu jari kaki', keluhanTambahan: 'Bengkak, kemerahan', lamaHari: 2, suhu: 36.8, edukasi: 'Istirahatkan sendi yang bengkak, minum obat teratur, hindari jeroan/melinjo.' },
+      oa_lutut: { group: '3. PTM & Metabolik (Prolanis)', title: 'M17.9 – Osteoartritis (OA) Lutut', keluhanUtama: 'Nyeri kedua lutut', keluhanTambahan: 'Kaku pagi hari, nyeri saat jalan/naik tangga', lamaHari: 14, suhu: 36.5, edukasi: 'Kurangi naik tangga dan jongkok, jaga berat badan, kompres hangat.' },
+
+      dispepsia: { group: '4. Saluran Cerna', title: 'K30 – Dispepsia / Gastritis Sakit Maag', keluhanUtama: 'Nyeri dan perih di ulu hati', keluhanTambahan: 'Mual, kembung, begah setelah makan', lamaHari: 2, suhu: 36.5, edukasi: 'Makan teratur porsi kecil tapi sering, hindari pedas, asam, kopi, dan santan.' },
+      gerd: { group: '4. Saluran Cerna', title: 'K21.9 – GERD (Gastroesophageal Reflux Disease)', keluhanUtama: 'Dada terasa panas seperti terbakar (heartburn)', keluhanTambahan: 'Mulut terasa asam/pahit, mual, sering bersendawa', lamaHari: 3, suhu: 36.5, edukasi: 'Jangan langsung tidur setelah makan (beri jeda 2-3 jam), kurangi makanan berlemak.' },
+      konstipasi: { group: '4. Saluran Cerna', title: 'K59.0 – Konstipasi / Sembelit', keluhanUtama: 'Sulit buang air besar sejak 3 hari', keluhanTambahan: 'Perut terasa penuh, kembung, feses keras', lamaHari: 3, suhu: 36.5, edukasi: 'Perbanyak makan sayur, buah tinggi serat, banyak minum air putih, rutin berolahraga.' },
+
+      mialgia: { group: '5. Muskuloskeletal & Saraf', title: 'M79.1 – Mialgia / Nyeri Otot Pegal-Pegal', keluhanUtama: 'Pegal-pegal dan nyeri otot seluruh badan', keluhanTambahan: 'Badan cepat lelah setelah beraktivitas berat', lamaHari: 2, suhu: 36.5, edukasi: 'Istirahat cukup, kompres hangat bagian yang pegal, hindari kelelahan fisik.' },
+      lbp: { group: '5. Muskuloskeletal & Saraf', title: 'M54.56 – Low Back Pain (LBP) / Nyeri Pinggang', keluhanUtama: 'Nyeri pada pinggang bawah', keluhanTambahan: 'Pinggang terasa kaku saat membungkuk atau berdiri lama', lamaHari: 3, suhu: 36.5, edukasi: 'Hindari mengangkat beban berat, gunakan posisi tubuh yang benar saat duduk/berdiri.' },
+      tth: { group: '5. Muskuloskeletal & Saraf', title: 'G44.2 – Tension-Type Headache (TTH) / Sakit Kepala Tegang', keluhanUtama: 'Sakit kepala terasa seperti diikat/tegang', keluhanTambahan: 'Leher dan pundak terasa kaku, kurang tidur', lamaHari: 2, suhu: 36.5, edukasi: 'Istirahat di ruangan tenang, hindari begadang, kelola stres fisik dan pikiran.' },
+      migrain: { group: '5. Muskuloskeletal & Saraf', title: 'G43.0 – Migrain', keluhanUtama: 'Sakit kepala berdenyut pada satu sisi', keluhanTambahan: 'Silau melihat cahaya, mual, terasa berdenyut', lamaHari: 1, suhu: 36.5, edukasi: 'Istirahat di tempat gelap dan tenang, hindari pemicu seperti kopi dan stres.' },
+      vertigo: { group: '5. Muskuloskeletal & Saraf', title: 'H81.1 – Benign Paroxysmal Positional Vertigo (BPPV) / Vertigo', keluhanUtama: 'Pusing berputar saat berubah posisi kepala', keluhanTambahan: 'Mual, muntah, badan melayang/tidak seimbang', lamaHari: 1, suhu: 36.5, edukasi: 'Hindari perubahan posisi kepala secara mendadak, bangun perlahan dari tempat tidur.' },
+
+      impetigo: { group: '6. Kulit & Alergi', title: 'L01 – Impetigo', keluhanUtama: 'Luka koreng basah di wajah', keluhanTambahan: 'Gatal, perih', lamaHari: 3, suhu: 36.8, edukasi: 'Oles salep teratur, jangan dikelupas, jaga kebersihan kulit.' },
+      abses_bisul: { group: '6. Kulit & Alergi', title: 'L02.4 – Abses / Furunkel / Bisul', keluhanUtama: 'Benjolan bisul nyeri', keluhanTambahan: 'Kemerahan, bengkak', lamaHari: 3, suhu: 37.2, edukasi: 'Kompres air hangat, jangan dipencet sendiri, minum obat teratur.' },
+      dermatitis_atopik: { group: '6. Kulit & Alergi', title: 'L20.8 – Dermatitis Atopik / Eksim', keluhanUtama: 'Gatal pada lipatan kulit', keluhanTambahan: 'Kering, bersisik', lamaHari: 7, suhu: 36.5, edukasi: 'Gunakan pelembap setelah mandi, hindari sabun keras, jangan digaruk.' },
+      dermatitis_seboroik: { group: '6. Kulit & Alergi', title: 'L21 – Dermatitis Seboroik', keluhanUtama: 'Kulit kepala berketombe dan gatal', keluhanTambahan: 'Kemerahan, berminyak', lamaHari: 5, suhu: 36.5, edukasi: 'Gunakan sampo antiketombe teratur, jangan digaruk keras.' },
+      dki: { group: '6. Kulit & Alergi', title: 'L24 – Dermatitis Kontak Iritan (DKI)', keluhanUtama: 'Kulit tangan perih dan mengelupas', keluhanTambahan: 'Kering, perih terkena sabun', lamaHari: 3, suhu: 36.5, edukasi: 'Gunakan sarung tangan karet saat mencuci, oles pelembap.' },
+      drug_eruption: { group: '6. Kulit & Alergi', title: 'L27.0 – Drug Eruption / Alergi Obat Ringan', keluhanUtama: 'Ruam dan bentol gatal setelah minum obat', keluhanTambahan: 'Badan hangat, gatal', lamaHari: 1, suhu: 37.0, edukasi: 'Hentikan obat yang diminum, catat nama obat yang menimbulkan alergi.' },
+      pruritus_alergi: { group: '6. Kulit & Alergi', title: 'L29.9 – Pruritus / Gatal Alergi', keluhanUtama: 'Bentol merah gatal di badan (biduran)', keluhanTambahan: 'Kambuh saat dingin/makanan tertentu', lamaHari: 1, suhu: 36.5, edukasi: 'Hindari pemicu alergi dan udara dingin, minum obat bila gatal.' },
+      tinea_korporis: { group: '6. Kulit & Alergi', title: 'B35.4 – Tinea Korporis / Jamur Kulit / Kurap', keluhanUtama: 'Bercak gatal melingkar di badan', keluhanTambahan: 'Makin gatal saat berkeringat', lamaHari: 10, suhu: 36.5, edukasi: 'Oles salep jamur rutin sampai sembuh, jangan pakai pakaian lembap.' },
+      acne_vulgaris: { group: '6. Kulit & Alergi', title: 'L70.0 – Acne Vulgaris / Jerawat', keluhanUtama: 'Jerawat di wajah', keluhanTambahan: 'Kemerahan, berminyak', lamaHari: 14, suhu: 36.5, edukasi: 'Cuci muka 2x sehari dengan sabun lembut, jangan memencet jerawat.' },
+
+      konjungtivitis: { group: '7. Mata & THT', title: 'H10 – Konjungtivitis / Sakit Mata Merah', keluhanUtama: 'Mata merah dan berair', keluhanTambahan: 'Belekan, silau', lamaHari: 2, suhu: 36.5, edukasi: 'Tetes mata teratur, jangan kucek mata, cuci tangan, jangan tukar handuk.' },
+      hordeolum: { group: '7. Mata & THT', title: 'H00.0 – Hordeolum / Bintitan', keluhanUtama: 'Benjolan di kelopak mata', keluhanTambahan: 'Nyeri saat berkedip', lamaHari: 2, suhu: 36.5, edukasi: 'Kompres air hangat, jangan dipencet, hindari riasan mata.' },
+      pterigium: { group: '7. Mata & THT', title: 'H11.0 – Pterigium', keluhanUtama: 'Selaput pada sudut mata', keluhanTambahan: 'Mata merah dan mengganjal', lamaHari: 30, suhu: 36.5, edukasi: 'Gunakan kacamata saat keluar rumah, pakai tetes mata bila perih.' },
+      miopia: { group: '7. Mata & THT', title: 'H52.1 – Miopia / Rabun Jauh', keluhanUtama: 'Pandangan kabur melihat jauh', keluhanTambahan: 'Pusing, mata cepat lelah', lamaHari: 30, suhu: 36.5, edukasi: 'Periksa mata untuk kacamata, istirahatkan mata saat menatap layar.' },
+      otitis_eksterna: { group: '7. Mata & THT', title: 'H60 – Otitis Eksterna', keluhanUtama: 'Nyeri pada telinga', keluhanTambahan: 'Nyeri saat mengunyah, telinga terasa penuh', lamaHari: 2, suhu: 36.8, edukasi: 'Jangan korek telinga, jaga telinga tetap kering, pakai tetes telinga teratur.' },
+      serumen_prop: { group: '7. Mata & THT', title: 'H61.2 – Serumen Prop / Gumpalan Kotoran Telinga', keluhanUtama: 'Telinga terasa tersumbat', keluhanTambahan: 'Pendengaran berkurang', lamaHari: 3, suhu: 36.5, edukasi: 'Jangan dikorek cutton bud, teteskan obat pelunak kotoran.' },
+
+      isk: { group: '8. Saluran Kemih & Reproduksi', title: 'N39.0 – Infeksi Saluran Kemih (ISK)', keluhanUtama: 'Anyang-anyangan dan perih saat BAK', keluhanTambahan: 'Frekuensi BAK sering, perut bawah pegal', lamaHari: 2, suhu: 37.2, edukasi: 'Banyak minum air putih, jangan tahan kencing, habiskan obat antibiotik.' },
+      sistitis: { group: '8. Saluran Kemih & Reproduksi', title: 'N30.0 – Sistitis Akut', keluhanUtama: 'Nyeri perut bawah saat BAK', keluhanTambahan: 'Anyang-anyangan, urin agak keruh', lamaHari: 2, suhu: 37.4, edukasi: 'Banyak minum air putih hangat, kompres hangat perut bawah.' }
+    };
+
+    let templates = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') || { ...DEFAULT_TEMPLATES };
+    let currentCategory = 'dewasa';
+    let selectedKey = Object.keys(templates)[0] || 'gea';
+
+    renderUnifiedToolbar();
+
+    function renderUnifiedToolbar() {
+      const old = document.getElementById('ep-anamnesa-toolbar');
+      if (old) old.remove();
+
+      const toolbar = document.createElement('div');
+      toolbar.id = 'ep-anamnesa-toolbar';
+      toolbar.innerHTML = `
+        <div class="ep-at-header" id="ep-at-header">
+          <div class="ep-at-title"><span>🩺 Bot Anamnesa & TTV</span></div>
+          <button id="ep-at-min-btn" style="background:transparent; border:none; color:#fff; font-size:16px; cursor:pointer;">_</button>
+        </div>
+        <div class="ep-at-body">
+          <div class="ep-category-selector">
+            <button class="ep-cat-btn ${currentCategory === 'dewasa' ? 'active' : ''}" data-cat="dewasa">👨 Dewasa</button>
+            <button class="ep-cat-btn ${currentCategory === 'anak' ? 'active' : ''}" data-cat="anak">🧒 Anak</button>
+            <button class="ep-cat-btn ${currentCategory === 'bayi' ? 'active' : ''}" data-cat="bayi">👶 Bayi</button>
+          </div>
+          <div class="ep-field-group">
+            <div class="ep-field-label">
+              <span>Pilih Penyakit:</span>
+              <button class="ep-btn-add-new" id="ep-btn-add-new">+ Tambah</button>
+            </div>
+            <input type="text" class="ep-search-box" id="ep-search-anamnesa" placeholder="🔍 Cari penyakit (misal: maag, batuk, j06)...">
+            <select class="ep-select-dropdown" id="ep-select-disease">
+              ${buildTemplateOptions(templates, '')}
+            </select>
+          </div>
+
+          <!-- KELUHAN -->
+          <div class="ep-field-group">
+            <label class="ep-field-label">Keluhan Utama *:</label>
+            <textarea class="ep-textarea" id="ep-in-keluhan-utama" rows="2"></textarea>
+          </div>
+          <div class="ep-field-group">
+            <label class="ep-field-label">Keluhan Tambahan:</label>
+            <textarea class="ep-textarea" id="ep-in-keluhan-tambahan" rows="2"></textarea>
+          </div>
+
+          <!-- VITAL SIGNS 1 -->
+          <div class="ep-grid-3">
+            <div class="ep-field-group"><label class="ep-field-label">Lama Sakit:</label><input type="number" class="ep-input-text" id="ep-in-hari"></div>
+            <div class="ep-field-group"><label class="ep-field-label">Suhu (°C):</label><input type="number" step="0.1" class="ep-input-text" id="ep-in-suhu"></div>
+            <div class="ep-field-group"><label class="ep-field-label">TD (S/D):</label><div style="display:flex; gap:2px;"><input type="number" class="ep-input-text" id="ep-in-sistole"><input type="number" class="ep-input-text" id="ep-in-diastole"></div></div>
+          </div>
+
+          <!-- VITAL SIGNS 2 -->
+          <div class="ep-grid-2">
+            <div class="ep-field-group"><label class="ep-field-label">Nadi (/mnt):</label><input type="number" class="ep-input-text" id="ep-in-nadi"></div>
+            <div class="ep-field-group"><label class="ep-field-label">Nafas / RR:</label><input type="number" class="ep-input-text" id="ep-in-nafas"></div>
+          </div>
+
+          <!-- ANTROPOMETRI (TB, BB, LP) -->
+          <div class="ep-grid-3">
+            <div class="ep-field-group"><label class="ep-field-label">Tinggi (cm):</label><input type="number" class="ep-input-text" id="ep-in-tb"></div>
+            <div class="ep-field-group"><label class="ep-field-label">Berat (kg):</label><input type="number" step="0.1" class="ep-input-text" id="ep-in-bb"></div>
+            <div class="ep-field-group"><label class="ep-field-label">Lingkar P (cm):</label><input type="number" class="ep-input-text" id="ep-in-lp"></div>
+          </div>
+
+          <!-- EDUKASI -->
+          <div class="ep-field-group">
+            <label class="ep-field-label">Edukasi Pasien *:</label>
+            <textarea class="ep-textarea" id="ep-in-edukasi" rows="2"></textarea>
+          </div>
+
+          <!-- TOMBOL EKSEKUSI & MANAJEMEN TEMPLATE -->
+          <button class="ep-btn-fill-primary" id="ep-btn-fill-now">⚡ ISI KE EPUSKESMAS SEKARANG</button>
+
+          <div class="ep-action-row">
+            <button class="ep-btn-secondary" id="ep-btn-save-template">💾 Simpan Template</button>
+            <button class="ep-btn-danger-sm" id="ep-btn-delete-template" title="Hapus template ini">🗑️ Hapus</button>
+          </div>
+
+          <div class="ep-toast-msg" id="ep-at-toast"></div>
+        </div>
+      `;
+      document.body.appendChild(toolbar);
+
+      makeDraggable(toolbar, document.getElementById('ep-at-header'));
+      syncFieldsFromSelectedTemplate();
+
+      document.getElementById('ep-search-anamnesa').oninput = function () {
+        const q = this.value.trim().toLowerCase();
+        const selectEl = document.getElementById('ep-select-disease');
+        selectEl.innerHTML = buildTemplateOptions(templates, q);
+        const firstOpt = selectEl.querySelector('option');
+        if (firstOpt) {
+          selectedKey = firstOpt.value;
+          selectEl.value = selectedKey;
+          syncFieldsFromSelectedTemplate();
+        }
+      };
+
+      toolbar.querySelectorAll('.ep-cat-btn').forEach(btn => {
+        btn.onclick = function () {
+          toolbar.querySelectorAll('.ep-cat-btn').forEach(b => b.classList.remove('active'));
+          this.classList.add('active');
+          currentCategory = this.getAttribute('data-cat');
+          syncFieldsFromSelectedTemplate();
+        };
+      });
+
+      document.getElementById('ep-select-disease').onchange = function () {
+        selectedKey = this.value;
+        syncFieldsFromSelectedTemplate();
+      };
+
+      // Tambah Penyakit Baru
+      document.getElementById('ep-btn-add-new').onclick = () => {
+        const groupName = prompt('Masukkan Nama Kategori / Kelompok Penyakit:', 'Penyakit Lainnya') || 'Penyakit Lainnya';
+        const newTitle = prompt('Masukkan Kode ICD-10 & Nama Penyakit:');
+        if (newTitle && newTitle.trim()) {
+          const newKey = 'custom_' + Date.now();
+          templates[newKey] = {
+            group: groupName.trim(),
+            title: newTitle.trim(),
+            keluhanUtama: newTitle.trim(),
+            keluhanTambahan: 'Keluhan penyerta',
+            lamaHari: 2,
+            suhu: 36.5,
+            edukasi: 'Minum obat teratur dan istirahat cukup.'
+          };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(templates));
+          selectedKey = newKey;
+          renderUnifiedToolbar();
+          showToast('✅ Penyakit baru berhasil ditambahkan!');
+        }
+      };
+
+      // Simpan Perubahan Template Mandiri
+      document.getElementById('ep-btn-save-template').onclick = () => {
+        const tpl = templates[selectedKey];
+        if (!tpl) return;
+
+        tpl.keluhanUtama = document.getElementById('ep-in-keluhan-utama').value.trim();
+        tpl.keluhanTambahan = document.getElementById('ep-in-keluhan-tambahan').value.trim();
+        tpl.lamaHari = parseInt(document.getElementById('ep-in-hari').value, 10) || 2;
+        tpl.suhu = parseFloat(document.getElementById('ep-in-suhu').value) || 36.5;
+        tpl.edukasi = document.getElementById('ep-in-edukasi').value.trim();
+
+        const s = parseInt(document.getElementById('ep-in-sistole').value, 10);
+        const d = parseInt(document.getElementById('ep-in-diastole').value, 10);
+        if (s) tpl.sistoleOverride = s;
+        if (d) tpl.diastoleOverride = d;
+
+        const tb = parseFloat(document.getElementById('ep-in-tb').value);
+        const bb = parseFloat(document.getElementById('ep-in-bb').value);
+        const lp = parseFloat(document.getElementById('ep-in-lp').value);
+        if (tb) tpl.tbOverride = tb;
+        if (bb) tpl.bbOverride = bb;
+        if (lp) tpl.lpOverride = lp;
+
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(templates));
+        showToast('💾 Template tersimpan permanen!');
+      };
+
+      // Hapus Template
+      document.getElementById('ep-btn-delete-template').onclick = () => {
+        if (Object.keys(templates).length <= 1) {
+          alert('Minimal harus ada 1 template!');
+          return;
+        }
+        if (confirm(`Hapus template "${templates[selectedKey]?.title}"?`)) {
+          delete templates[selectedKey];
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(templates));
+          selectedKey = Object.keys(templates)[0];
+          renderUnifiedToolbar();
+          showToast('🗑️ Template dihapus.');
+        }
+      };
+
+      document.getElementById('ep-btn-fill-now').onclick = executeFillToPage;
+      document.getElementById('ep-at-min-btn').onclick = (e) => {
+        e.stopPropagation();
+        toolbar.classList.toggle('minimized');
+      };
+    }
+
+    function buildTemplateOptions(dict, filterQuery) {
+      const groups = {};
+      Object.keys(dict).forEach(k => {
+        const tpl = dict[k];
+        const textToSearch = `${tpl.title} ${tpl.keluhanUtama} ${tpl.keluhanTambahan} ${tpl.group}`.toLowerCase();
+        if (!filterQuery || textToSearch.includes(filterQuery)) {
+          const gName = tpl.group || 'Penyakit Lainnya';
+          if (!groups[gName]) groups[gName] = [];
+          groups[gName].push({ key: k, tpl });
+        }
+      });
+
+      let html = '';
+      Object.keys(groups).forEach(gName => {
+        html += `<optgroup label="🏷️ ${gName}">`;
+        groups[gName].forEach(item => {
+          html += `<option value="${item.key}" ${item.key === selectedKey ? 'selected' : ''}>${item.tpl.title}</option>`;
+        });
+        html += `</optgroup>`;
+      });
+      return html || `<option value="">(Tidak ada)</option>`;
+    }
+
+    function syncFieldsFromSelectedTemplate() {
+      const tpl = templates[selectedKey];
+      const vit = CATEGORY_VITALS[currentCategory];
+      if (!tpl || !vit) return;
+      document.getElementById('ep-in-keluhan-utama').value = tpl.keluhanUtama || '';
+      document.getElementById('ep-in-keluhan-tambahan').value = tpl.keluhanTambahan || '';
+      document.getElementById('ep-in-hari').value = tpl.lamaHari !== undefined ? tpl.lamaHari : 2;
+      document.getElementById('ep-in-suhu').value = tpl.suhu || vit.suhu;
+      document.getElementById('ep-in-sistole').value = tpl.sistoleOverride || vit.sistole;
+      document.getElementById('ep-in-diastole').value = tpl.diastoleOverride || vit.diastole;
+      document.getElementById('ep-in-nadi').value = vit.nadi;
+      document.getElementById('ep-in-nafas').value = vit.nafas;
+      document.getElementById('ep-in-tb').value = tpl.tbOverride || vit.tb;
+      document.getElementById('ep-in-bb').value = tpl.bbOverride || vit.bb;
+      document.getElementById('ep-in-lp').value = tpl.lpOverride || vit.lp;
+      document.getElementById('ep-in-edukasi').value = tpl.edukasi || '';
+    }
+
+    function executeFillToPage() {
+      const vit = CATEGORY_VITALS[currentCategory];
+      const keluhanUtama = document.getElementById('ep-in-keluhan-utama').value.trim();
+      const keluhanTambahan = document.getElementById('ep-in-keluhan-tambahan').value.trim();
+      const lamaHari = document.getElementById('ep-in-hari').value || '2';
+      const suhu = document.getElementById('ep-in-suhu').value || '36.5';
+      const sistole = document.getElementById('ep-in-sistole').value || vit.sistole.toString();
+      const diastole = document.getElementById('ep-in-diastole').value || vit.diastole.toString();
+      const nadi = document.getElementById('ep-in-nadi').value || vit.nadi.toString();
+      const nafas = document.getElementById('ep-in-nafas').value || vit.nafas.toString();
+      const tb = document.getElementById('ep-in-tb').value || vit.tb.toString();
+      const bb = document.getElementById('ep-in-bb').value || vit.bb.toString();
+      const lp = document.getElementById('ep-in-lp').value || vit.lp.toString();
+      const edukasi = document.getElementById('ep-in-edukasi').value.trim();
+
+      function setVal(sel, val) {
+        const el = document.querySelector(sel);
+        if (el) {
+          el.value = val;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      }
+
+      setVal('textarea#keluhan, textarea[name="Anamnesa[keluhan_utama]"]', keluhanUtama);
+      setVal('textarea#keluhan-tambahan, textarea[name="Anamnesa[keluhan_tambahan]"]', keluhanTambahan);
+      setVal('input#sakit_tahun, input[name="Anamnesa[lama_sakit_tahun]"]', '0');
+      setVal('input#sakit_bulan, input[name="Anamnesa[lama_sakit_bulan]"]', '0');
+      setVal('input#sakit_hari, input[name="Anamnesa[lama_sakit_hari]"]', lamaHari);
+
+      setVal('input#sistole, input[name="PeriksaFisik[sistole]"]', sistole);
+      setVal('input#diastole, input[name="PeriksaFisik[diastole]"]', diastole);
+      setVal('input#detak-nadi, input[name="PeriksaFisik[detak_nadi]"]', nadi);
+      setVal('input#nafas, input[name="PeriksaFisik[nafas]"]', nafas);
+      setVal('input[name="PeriksaFisik[suhu]"]', suhu);
+      setVal('input[name="PeriksaFisik[saturasi]"]', vit.saturasi.toString());
+
+      setVal('input#tinggi_badan, input[name="PeriksaFisik[tinggi]"]', tb);
+      setVal('input#berat_badan, input[name="PeriksaFisik[berat]"]', bb);
+      setVal('input[name="PeriksaFisik[lingkar_perut]"]', lp);
+
+      const kesadaranSel = document.querySelector('select[name="PeriksaFisik[kesadaran]"]');
+      if (kesadaranSel) {
+        kesadaranSel.value = 'COMPOS MENTIS';
+        kesadaranSel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+
+      const caraUkurSel = document.querySelector('select#cara_ukur, select[name="PeriksaFisik[cara_ukur]"]');
+      if (caraUkurSel) {
+        const valClean = vit.caraUkur.toLowerCase();
+        const opt = Array.from(caraUkurSel.options).find(o => o.value.toLowerCase().includes(valClean) || o.text.toLowerCase().includes(valClean));
+        if (opt) caraUkurSel.value = opt.value;
+        caraUkurSel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+
+      setVal('textarea#text_edukasi, textarea[name="Anamnesa[edukasi]"]', edukasi);
+
+      try {
+        if (window.$ || window.jQuery) {
+          window.$('#sistole, #diastole, #tinggi_badan, #berat_badan').trigger('keyup').trigger('change');
+        }
+      } catch (e) {}
+
+      showToast(`⚡ Form Berhasil Terisi: ${templates[selectedKey]?.title}!`);
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('ep-at-toast');
+      if (t) {
+        t.innerText = msg;
+        t.style.display = 'block';
+        setTimeout(() => { t.style.display = 'none'; }, 3500);
+      }
+    }
+  }
+
+  // =========================================================================
+  // MODUL 3: BOT DIAGNOSA BPJS (ICD-10 FETCHER + LIVE SEARCH) (/diagnosa)
+  // =========================================================================
+  function initDiagnosaManager() {
+    const DIAGNOSA_STORAGE_KEY = 'ep_diagnosa_list_v4';
+
+    const DEFAULT_DIAGNOSES = [
+      { group: '1. Penyakit Infeksi & Tropis', icd: 'A09.9', name: 'Gastroenteritis Akut (GEA) / Diare Akut' },
+      { group: '1. Penyakit Infeksi & Tropis', icd: 'A01.0', name: 'Demam Tifoid / Tifus' },
+      { group: '1. Penyakit Infeksi & Tropis', icd: 'A90', name: 'Demam Dengue (DD)' },
+      { group: '1. Penyakit Infeksi & Tropis', icd: 'A15.3', name: 'Tuberkulosis (TB) Paru' },
+      { group: '1. Penyakit Infeksi & Tropis', icd: 'B01', name: 'Varisela / Cacar Air' },
+      { group: '1. Penyakit Infeksi & Tropis', icd: 'B02', name: 'Herpes Zoster' },
+      { group: '1. Penyakit Infeksi & Tropis', icd: 'B08.4', name: 'Flu Singapura / Hand-Foot-Mouth Disease (HFMD)' },
+      { group: '1. Penyakit Infeksi & Tropis', icd: 'B26.9', name: 'Mumps / Gondongan' },
+      { group: '1. Penyakit Infeksi & Tropis', icd: 'B82.0', name: 'Kecacingan / Helmintiasis Usus' },
+      { group: '1. Penyakit Infeksi & Tropis', icd: 'B86', name: 'Skabies / Kudis' },
+
+      { group: '2. Respirasi / Saluran Napas', icd: 'J00', name: 'Common Cold / Nasofaringitis Akut' },
+      { group: '2. Respirasi / Saluran Napas', icd: 'J06.9', name: 'ISPA (Infeksi Saluran Pernapasan Akut)' },
+      { group: '2. Respirasi / Saluran Napas', icd: 'J02.9', name: 'Faringitis Akut' },
+      { group: '2. Respirasi / Saluran Napas', icd: 'J03.9', name: 'Tonsilitis Akut' },
+      { group: '2. Respirasi / Saluran Napas', icd: 'J20.9', name: 'Bronkitis Akut' },
+      { group: '2. Respirasi / Saluran Napas', icd: 'J30.4', name: 'Rinitis Alergi' },
+      { group: '2. Respirasi / Saluran Napas', icd: 'J45.9', name: 'Asma Bronkial' },
+
+      { group: '3. PTM & Metabolik (Prolanis)', icd: 'I10', name: 'Hipertensi Esensial' },
+      { group: '3. PTM & Metabolik (Prolanis)', icd: 'E11', name: 'Diabetes Melitus Tipe 2 (DMT2)' },
+      { group: '3. PTM & Metabolik (Prolanis)', icd: 'E78', name: 'Dislipidemia / Kolesterol Tinggi' },
+      { group: '3. PTM & Metabolik (Prolanis)', icd: 'E79.0', name: 'Hiperurisemia Asimtomatik' },
+      { group: '3. PTM & Metabolik (Prolanis)', icd: 'M10', name: 'Gout Arthritis / Asam Urat' },
+      { group: '3. PTM & Metabolik (Prolanis)', icd: 'M17.9', name: 'Osteoartritis (OA) Lutut' },
+
+      { group: '4. Saluran Cerna', icd: 'K30', name: 'Dispepsia / Gastritis Sakit Maag' },
+      { group: '4. Saluran Cerna', icd: 'K21.9', name: 'GERD (Gastroesophageal Reflux Disease)' },
+      { group: '4. Saluran Cerna', icd: 'K59.0', name: 'Konstipasi / Sembelit' },
+
+      { group: '5. Muskuloskeletal & Saraf', icd: 'M79.1', name: 'Mialgia / Nyeri Otot Pegal-Pegal' },
+      { group: '5. Muskuloskeletal & Saraf', icd: 'M54.56', name: 'Low Back Pain (LBP) / Nyeri Pinggang' },
+      { group: '5. Muskuloskeletal & Saraf', icd: 'G44.2', name: 'Tension-Type Headache (TTH) / Sakit Kepala Tegang' },
+      { group: '5. Muskuloskeletal & Saraf', icd: 'G43.0', name: 'Migrain' },
+      { group: '5. Muskuloskeletal & Saraf', icd: 'H81.1', name: 'Benign Paroxysmal Positional Vertigo (BPPV) / Vertigo' },
+
+      { group: '6. Kulit & Alergi', icd: 'L01', name: 'Impetigo' },
+      { group: '6. Kulit & Alergi', icd: 'L02.4', name: 'Abses / Furunkel / Bisul' },
+      { group: '6. Kulit & Alergi', icd: 'L20.8', name: 'Dermatitis Atopik / Eksim' },
+      { group: '6. Kulit & Alergi', icd: 'L21', name: 'Dermatitis Seboroik' },
+      { group: '6. Kulit & Alergi', icd: 'L24', name: 'Dermatitis Kontak Iritan (DKI)' },
+      { group: '6. Kulit & Alergi', icd: 'L27.0', name: 'Drug Eruption / Alergi Obat Ringan' },
+      { group: '6. Kulit & Alergi', icd: 'L29.9', name: 'Pruritus / Gatal Alergi' },
+      { group: '6. Kulit & Alergi', icd: 'B35.4', name: 'Tinea Korporis / Jamur Kulit / Kurap' },
+      { group: '6. Kulit & Alergi', icd: 'L70.0', name: 'Acne Vulgaris / Jerawat' },
+
+      { group: '7. Mata & THT', icd: 'H10', name: 'Konjungtivitis / Sakit Mata Merah' },
+      { group: '7. Mata & THT', icd: 'H00.0', name: 'Hordeolum / Bintitan' },
+      { group: '7. Mata & THT', icd: 'H11.0', name: 'Pterigium' },
+      { group: '7. Mata & THT', icd: 'H52.1', name: 'Miopia / Rabun Jauh' },
+      { group: '7. Mata & THT', icd: 'H60', name: 'Otitis Eksterna' },
+      { group: '7. Mata & THT', icd: 'H61.2', name: 'Serumen Prop / Gumpalan Kotoran Telinga' },
+
+      { group: '8. Saluran Kemih & Reproduksi', icd: 'N39.0', name: 'Infeksi Saluran Kemih (ISK)' },
+      { group: '8. Saluran Kemih & Reproduksi', icd: 'N30.0', name: 'Sistitis Akut' }
+    ];
+
+    let diagnosaList = JSON.parse(localStorage.getItem(DIAGNOSA_STORAGE_KEY) || 'null') || [...DEFAULT_DIAGNOSES];
+    let selectedIcd = 'A09.9';
+
+    renderDiagnosaToolbar();
+
+    function renderDiagnosaToolbar() {
+      const old = document.getElementById('ep-diagnosa-toolbar');
+      if (old) old.remove();
+
+      const toolbar = document.createElement('div');
+      toolbar.id = 'ep-diagnosa-toolbar';
+      toolbar.innerHTML = `
+        <div class="ep-at-header" id="ep-diag-header">
+          <div class="ep-at-title"><span>🩺 Bot Diagnosa BPJS (ICD-10)</span></div>
+          <button id="ep-diag-min-btn" style="background:transparent; border:none; color:#fff; font-size:16px; cursor:pointer;">_</button>
+        </div>
+        <div class="ep-at-body">
+          <div class="ep-field-group">
+            <label class="ep-field-label">Cari / Pilih Diagnosa:</label>
+            <input type="text" class="ep-search-box" id="ep-search-diagnosa" placeholder="🔍 Cari nama penyakit / kode ICD (misal: maag, j06, e11, isk)...">
+            <select class="ep-select-dropdown" id="ep-select-diagnosa">
+              ${buildDiagnosaOptions(diagnosaList, '')}
+            </select>
+          </div>
+          <div class="ep-grid-2">
+            <div class="ep-field-group">
+              <label class="ep-field-label">Kode ICD-10:</label>
+              <input type="text" class="ep-input-text" id="ep-in-icd" value="${selectedIcd}" style="font-weight:bold; color:#38bdf8;">
+            </div>
+            <div class="ep-field-group">
+              <label class="ep-field-label">Aksi:</label>
+              <button class="ep-btn-fill-primary" id="ep-btn-ambil-bpjs" style="padding:6px; font-size:11px;">⚡ Ambil BPJS</button>
+            </div>
+          </div>
+          <div class="ep-field-group">
+            <label class="ep-field-label">Diagnosa Sering (1-Klik Ambil):</label>
+            <div class="ep-quick-icd-grid">
+              <button class="ep-icd-chip" data-icd="J06.9">ISPA</button>
+              <button class="ep-icd-chip" data-icd="A09.9">GEA / Diare</button>
+              <button class="ep-icd-chip" data-icd="K30">Dispepsia</button>
+              <button class="ep-icd-chip" data-icd="I10">Hipertensi</button>
+              <button class="ep-icd-chip" data-icd="M79.1">Mialgia</button>
+              <button class="ep-icd-chip" data-icd="J02.9">Faringitis</button>
+              <button class="ep-icd-chip" data-icd="E11">DM Tipe 2</button>
+              <button class="ep-icd-chip" data-icd="N39.0">ISK</button>
+            </div>
+          </div>
+          <div class="ep-toast-msg" id="ep-diag-toast"></div>
+        </div>
+      `;
+      document.body.appendChild(toolbar);
+
+      makeDraggable(toolbar, document.getElementById('ep-diag-header'));
+
+      const searchBox = document.getElementById('ep-search-diagnosa');
+      searchBox.oninput = function () {
+        const q = this.value.trim().toLowerCase();
+        const selectEl = document.getElementById('ep-select-diagnosa');
+        selectEl.innerHTML = buildDiagnosaOptions(diagnosaList, q);
+        const firstOpt = selectEl.querySelector('option');
+        if (firstOpt && firstOpt.value) {
+          selectedIcd = firstOpt.value;
+          selectEl.value = selectedIcd;
+          document.getElementById('ep-in-icd').value = selectedIcd;
+        }
+      };
+
+      searchBox.onkeydown = function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          executeAmbilBPJS(document.getElementById('ep-in-icd').value.trim());
+        }
+      };
+
+      document.getElementById('ep-select-diagnosa').onchange = function () {
+        selectedIcd = this.value;
+        document.getElementById('ep-in-icd').value = selectedIcd;
+      };
+
+      toolbar.querySelectorAll('.ep-icd-chip').forEach(chip => {
+        chip.onclick = function () {
+          const icd = this.getAttribute('data-icd');
+          selectedIcd = icd;
+          document.getElementById('ep-in-icd').value = icd;
+          document.getElementById('ep-select-diagnosa').value = icd;
+          executeAmbilBPJS(icd);
+        };
+      });
+
+      document.getElementById('ep-btn-ambil-bpjs').onclick = () => {
+        executeAmbilBPJS(document.getElementById('ep-in-icd').value.trim());
+      };
+
+      document.getElementById('ep-diag-min-btn').onclick = (e) => {
+        e.stopPropagation();
+        toolbar.classList.toggle('minimized');
+      };
+    }
+
+    function buildDiagnosaOptions(list, filterQuery) {
+      const groups = {};
+      list.forEach(item => {
+        const textToSearch = `${item.icd} ${item.name} ${item.group}`.toLowerCase();
+        if (!filterQuery || textToSearch.includes(filterQuery)) {
+          const g = item.group || 'Penyakit Lainnya';
+          if (!groups[g]) groups[g] = [];
+          groups[g].push(item);
+        }
+      });
+      let html = '';
+      Object.keys(groups).forEach(gName => {
+        html += `<optgroup label="🏷️ ${gName}">`;
+        groups[gName].forEach(item => {
+          html += `<option value="${item.icd}" ${item.icd === selectedIcd ? 'selected' : ''}>${item.icd} – ${item.name}</option>`;
+        });
+        html += `</optgroup>`;
+      });
+      return html || `<option value="">(Tidak ada)</option>`;
+    }
+
+    function executeAmbilBPJS(icdCode) {
+      let bpjsInput = document.querySelector('input[name="ambil_diagnosa_bpjs"]');
+      if (!bpjsInput) {
+        bpjsInput = Array.from(document.querySelectorAll('input[type="text"]')).find(i => i.placeholder?.includes('ICD') || i.name?.includes('bpjs'));
+      }
+      if (bpjsInput) {
+        bpjsInput.value = icdCode;
+        bpjsInput.dispatchEvent(new Event('input', { bubbles: true }));
+        bpjsInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+        const parentContainer = bpjsInput.closest('div, td, tr, form') || document;
+        const btns = Array.from(parentContainer.querySelectorAll('button, a, input[type="button"]'));
+        const ambilBtn = btns.find(b => b.innerText?.trim() === 'Ambil' || b.value?.trim() === 'Ambil') ||
+                         Array.from(document.querySelectorAll('button, a, input[type="button"]')).find(b => b.innerText?.trim() === 'Ambil');
+
+        if (ambilBtn) {
+          ambilBtn.click();
+          showToast(`⚡ Mengambil data Diagnosa [${icdCode}] dari BPJS...`);
+        }
+      }
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('ep-diag-toast');
+      if (t) {
+        t.innerText = msg;
+        t.style.display = 'block';
+        setTimeout(() => { t.style.display = 'none'; }, 3000);
+      }
+    }
+  }
+
+  // =========================================================================
+  // MODUL 4: BOT RESEP OBAT (53 OBAT PUSKESMAS DARI wow.json) (/resep)
+  // =========================================================================
+  function initResepManager() {
+    const RESEP_STORAGE_KEY = 'ep_resep_obat_list_v4';
+
+    const DEFAULT_DRUGS = [
+      { no: 1, nama_obat: 'DOMPERIDON 5 MG/5ML SUSPENSI', jumlah: 1, signa: '3X1 Cth', aturan_pakai: 'Sebelum Makan', keterangan: '30 menit sebelum makan' },
+      { no: 2, nama_obat: 'PARASETAMOL SYRUP 120 MG / 5 ML', jumlah: 1, signa: '3X1 Cth', aturan_pakai: 'Jika Diperlukan', keterangan: 'Bila demam' },
+      { no: 3, nama_obat: 'GENTAMYCIN OINT 0,1% 5 GRAM', jumlah: 1, signa: '2X1', aturan_pakai: 'Pemakaian Luar', keterangan: 'Oles tipis pada luka' },
+      { no: 4, nama_obat: 'BETAMETASON KRIM 0,1 %', jumlah: 1, signa: '2X1', aturan_pakai: 'Pemakaian Luar', keterangan: 'Oles tipis pada bagian radang/gatal' },
+      { no: 5, nama_obat: 'MICONAZOLE KRIM 2%', jumlah: 1, signa: '2X1', aturan_pakai: 'Pemakaian Luar', keterangan: 'Oles 2x sehari sampai sembuh' },
+      { no: 6, nama_obat: 'Parasetamol 125 Mg', jumlah: 2, signa: '1X1', aturan_pakai: 'Jika Diperlukan', keterangan: 'Suppositoria bila demam tinggi' },
+      { no: 7, nama_obat: 'FITOMENADION (VIT K 1) INJ 10 MG/ML', jumlah: 1, signa: '1X1', aturan_pakai: 'Pemakaian Luar', keterangan: 'Injeksi IM' },
+      { no: 8, nama_obat: 'FITOMENADION (VIT K 1) TABLET SALUT 10 MG', jumlah: 10, signa: '1X1', aturan_pakai: 'Sesudah Makan', keterangan: '' },
+      { no: 9, nama_obat: 'CETIRIZINE HCL 10 MG TABLET', jumlah: 10, signa: '1X1', aturan_pakai: 'Sesudah Makan', keterangan: 'Malam hari' },
+      { no: 10, nama_obat: 'AMOKSISILIN SYRUP 125 MG/5ML', jumlah: 1, signa: '3X1 Cth', aturan_pakai: 'Sesudah Makan', keterangan: 'Habiskan' },
+      { no: 11, nama_obat: 'FUROSEMIDA TABLET 40 MG', jumlah: 10, signa: '1X1', aturan_pakai: 'Sesudah Makan', keterangan: 'Pagi hari' },
+      { no: 12, nama_obat: 'PARASETAMOL TABLET 500 MG', jumlah: 10, signa: '3X1', aturan_pakai: 'Sesudah Makan', keterangan: 'Bila demam/nyeri' },
+      { no: 13, nama_obat: 'LIDOCAIN 2% INJEKSI', jumlah: 1, signa: '1X1', aturan_pakai: 'Pemakaian Luar', keterangan: 'Anestesi lokal' },
+      { no: 14, nama_obat: 'KETOKONAZOLE 2% CR', jumlah: 1, signa: '2X1', aturan_pakai: 'Pemakaian Luar', keterangan: 'Oles 2x sehari' },
+      { no: 15, nama_obat: 'KLORFENIRAMIN MALEAT (CTM) 4 MG TABLET', jumlah: 10, signa: '3X1', aturan_pakai: 'Sesudah Makan', keterangan: '' },
+      { no: 16, nama_obat: 'RANITIDINE 150 MG', jumlah: 10, signa: '2X1', aturan_pakai: 'Sebelum Makan', keterangan: '30 menit sebelum makan' },
+      { no: 17, nama_obat: 'IBUPROFEN 400 MG TABLET', jumlah: 10, signa: '3X1', aturan_pakai: 'Sesudah Makan', keterangan: '' },
+      { no: 18, nama_obat: 'GLISERIL GUAYAKOLAT TABLET 100 MG', jumlah: 10, signa: '3X1', aturan_pakai: 'Sesudah Makan', keterangan: '' },
+      { no: 19, nama_obat: 'ASAM ASKORBAT (VIT C) TABLET 50 MG', jumlah: 10, signa: '1X1', aturan_pakai: 'Sesudah Makan', keterangan: '' },
+      { no: 20, nama_obat: 'SALBUTAMOL TABLET 2 MG', jumlah: 10, signa: '3X1', aturan_pakai: 'Sesudah Makan', keterangan: 'Bila sesak' },
+      { no: 21, nama_obat: 'AMOKSISILIN 500 MG', jumlah: 15, signa: '3X1', aturan_pakai: 'Sesudah Makan', keterangan: 'Habiskan (5 hari)' },
+      { no: 22, nama_obat: 'OMEPRAZOLE TABLET 20 MG', jumlah: 10, signa: '2X1', aturan_pakai: 'Sebelum Makan', keterangan: '30-60 menit sebelum makan' },
+      { no: 23, nama_obat: 'ASAM MEFENAMAT 500 MG', jumlah: 10, signa: '3X1', aturan_pakai: 'Sesudah Makan', keterangan: 'Bila nyeri' },
+      { no: 24, nama_obat: 'BETAHISTINE MESILATE 6 MG', jumlah: 10, signa: '3X1', aturan_pakai: 'Sesudah Makan', keterangan: '' },
+      { no: 25, nama_obat: 'DEXAMETHASONE 0,5 MG', jumlah: 10, signa: '3X1', aturan_pakai: 'Sesudah Makan', keterangan: '' },
+      { no: 26, nama_obat: 'LORATADINE 10 MG', jumlah: 10, signa: '1X1', aturan_pakai: 'Sesudah Makan', keterangan: '' },
+      { no: 27, nama_obat: 'PREDNISON TABLET 5 MG', jumlah: 10, signa: '3X1', aturan_pakai: 'Sesudah Makan', keterangan: '' },
+      { no: 28, nama_obat: 'METHYL PREDNISOLONE 4 MG', jumlah: 10, signa: '3X1', aturan_pakai: 'Sesudah Makan', keterangan: '' },
+      { no: 29, nama_obat: 'GARAM ORALIT', jumlah: 5, signa: '1X1', aturan_pakai: 'Jika Diperlukan', keterangan: 'Larutkan dlm 200ml air tiap BAB cair' },
+      { no: 30, nama_obat: 'ANTASIDA DOEN TABLET KOMBINASI', jumlah: 10, signa: '3X1', aturan_pakai: 'Sebelum Makan', keterangan: 'Dikunyah 30-60 menit sebelum makan' },
+      { no: 31, nama_obat: 'AMLODIPINE 10 MG', jumlah: 30, signa: '1X1', aturan_pakai: 'Sesudah Makan', keterangan: 'Pagi hari (rutin tiap hari)' },
+      { no: 32, nama_obat: 'ACETYLCYSTEINE 200 MG', jumlah: 10, signa: '3X1', aturan_pakai: 'Sesudah Makan', keterangan: '' },
+      { no: 33, nama_obat: 'VITAMIN B KOMPLEKS TABLET', jumlah: 10, signa: '1X1', aturan_pakai: 'Sesudah Makan', keterangan: '' },
+      { no: 34, nama_obat: 'ATTAPULGIT 600 MG', jumlah: 10, signa: '1X2', aturan_pakai: 'Jika Diperlukan', keterangan: '2 tab setelah BAB cair pertama, lalu 1 tab tiap BAB cair' },
+      { no: 35, nama_obat: 'NATRIUM DIKLOFENAK TAB 50 MG', jumlah: 10, signa: '2X1', aturan_pakai: 'Sesudah Makan', keterangan: 'Bila nyeri sendi' },
+      { no: 36, nama_obat: 'METRONIDAZOL TABLET 500 MG', jumlah: 15, signa: '3X1', aturan_pakai: 'Sesudah Makan', keterangan: 'Habiskan (5 hari)' },
+      { no: 37, nama_obat: 'ZINK TABLET 20 MG', jumlah: 10, signa: '1X1', aturan_pakai: 'Sesudah Makan', keterangan: 'Larutkan dlm air, habiskan 10 hari' },
+      { no: 38, nama_obat: 'KALSIUM LAKTAT (KALK) TABLET 500 MG', jumlah: 30, signa: '1X1', aturan_pakai: 'Sesudah Makan', keterangan: '' },
+      { no: 39, nama_obat: 'PIRIDOKSIN HCL TABLET 10 MG', jumlah: 10, signa: '1X1', aturan_pakai: 'Sesudah Makan', keterangan: '' },
+      { no: 40, nama_obat: 'ALLOPURINOL 100 MG', jumlah: 30, signa: '1X1', aturan_pakai: 'Sesudah Makan', keterangan: 'Sesudah makan (rutin)' },
+      { no: 41, nama_obat: 'CEFADROXIL 500 MG', jumlah: 10, signa: '2X1', aturan_pakai: 'Sesudah Makan', keterangan: 'Habiskan (5 hari)' },
+      { no: 42, nama_obat: 'METILERGOMETRIN MALEAT TAB 0,125 MG', jumlah: 10, signa: '3X1', aturan_pakai: 'Sesudah Makan', keterangan: '' },
+      { no: 43, nama_obat: 'CIPROFLOXACIN 500 MG', jumlah: 10, signa: '2X1', aturan_pakai: 'Sesudah Makan', keterangan: 'Habiskan (5 hari)' },
+      { no: 44, nama_obat: 'ISOSORBIDE DINITRATE 5 MG', jumlah: 10, signa: '3X1', aturan_pakai: 'Sebelum Makan', keterangan: 'Di bawah lidah (sublingual) saat nyeri dada' },
+      { no: 45, nama_obat: 'KOTRIMOKSAZOL TAB 480MG', jumlah: 10, signa: '2X1', aturan_pakai: 'Sesudah Makan', keterangan: 'Habiskan (5 hari)' },
+      { no: 46, nama_obat: 'TABLET TAMBAH DARAH', jumlah: 30, signa: '1X1', aturan_pakai: 'Sesudah Makan', keterangan: 'Malam hari sebelum tidur' },
+      { no: 47, nama_obat: 'KETOCONAZOLE 200 MG TAB', jumlah: 10, signa: '1X1', aturan_pakai: 'Sesudah Makan', keterangan: '' },
+      { no: 48, nama_obat: 'HALOPERIDOL TABLET 5 MG', jumlah: 30, signa: '1X1', aturan_pakai: 'Sesudah Makan', keterangan: 'Malam hari / Sesuai anjuran' },
+      { no: 49, nama_obat: 'GLIMEPIRID 2 MG', jumlah: 30, signa: '1X1', aturan_pakai: 'Sebelum Makan', keterangan: 'Pagi sebelum sarapan' },
+      { no: 50, nama_obat: 'ASAM FOLAT TABLET 1 MG', jumlah: 30, signa: '1X1', aturan_pakai: 'Sesudah Makan', keterangan: '' },
+      { no: 51, nama_obat: 'SIMVASTATIN 10 MG', jumlah: 30, signa: '1X1', aturan_pakai: 'Sesudah Makan', keterangan: 'Malam hari sebelum tidur' },
+      { no: 52, nama_obat: 'TRIHEKSIFENIDIL HCL TAB 2 MG', jumlah: 30, signa: '1X1', aturan_pakai: 'Sesudah Makan', keterangan: '' },
+      { no: 53, nama_obat: 'METFORMIN 500 MG', jumlah: 60, signa: '2X1', aturan_pakai: 'Saat Makan', keterangan: 'Bersama suapan pertama / saat makan' }
+    ];
+
+    let drugList = JSON.parse(localStorage.getItem(RESEP_STORAGE_KEY) || 'null') || [...DEFAULT_DRUGS];
+    let selectedIndex = 0;
+
+    renderResepToolbar();
+
+    function renderResepToolbar() {
+      const old = document.getElementById('ep-resep-toolbar');
+      if (old) old.remove();
+
+      const toolbar = document.createElement('div');
+      toolbar.id = 'ep-resep-toolbar';
+      const curDrug = drugList[selectedIndex] || drugList[0];
+
+      toolbar.innerHTML = `
+        <div class="ep-at-header" id="ep-resep-header">
+          <div class="ep-at-title"><span>💊 Bot Resep (53 Obat)</span></div>
+          <button id="ep-resep-min-btn" style="background:transparent; border:none; color:#fff; font-size:16px; cursor:pointer;">_</button>
+        </div>
+        <div class="ep-at-body">
+          <div class="ep-field-group">
+            <label class="ep-field-label">Cari / Pilih Obat:</label>
+            <input type="text" class="ep-search-box" id="ep-search-resep" placeholder="🔍 Cari obat (misal: paracetamol, amox, omeprazole)...">
+            <select class="ep-select-dropdown" id="ep-select-drug">
+              ${buildDrugOptions(drugList, '')}
+            </select>
+          </div>
+          <div class="ep-grid-2">
+            <div class="ep-field-group"><label class="ep-field-label">Jumlah / Qty:</label><input type="number" class="ep-input-text" id="ep-in-drug-qty" value="${curDrug.jumlah}"></div>
+            <div class="ep-field-group"><label class="ep-field-label">Signa:</label><input type="text" class="ep-input-text" id="ep-in-drug-signa" value="${curDrug.signa}"></div>
+          </div>
+          <div class="ep-grid-2">
+            <div class="ep-field-group">
+              <label class="ep-field-label">Aturan Pakai:</label>
+              <select class="ep-select-dropdown" id="ep-select-aturan" style="padding:4px;">
+                <option value="Sebelum Makan" ${curDrug.aturan_pakai === 'Sebelum Makan' ? 'selected' : ''}>Sebelum Makan</option>
+                <option value="Sesudah Makan" ${curDrug.aturan_pakai === 'Sesudah Makan' ? 'selected' : ''}>Sesudah Makan</option>
+                <option value="Pemakaian Luar" ${curDrug.aturan_pakai === 'Pemakaian Luar' ? 'selected' : ''}>Pemakaian Luar</option>
+                <option value="Jika Diperlukan" ${curDrug.aturan_pakai === 'Jika Diperlukan' ? 'selected' : ''}>Jika Diperlukan</option>
+                <option value="Saat Makan" ${curDrug.aturan_pakai === 'Saat Makan' ? 'selected' : ''}>Saat Makan</option>
+              </select>
+            </div>
+            <div class="ep-field-group"><label class="ep-field-label">Keterangan:</label><input type="text" class="ep-input-text" id="ep-in-drug-ket" value="${curDrug.keterangan || ''}"></div>
+          </div>
+          <button class="ep-btn-fill-primary" id="ep-btn-add-resep-now">⚡ + MASUKKAN KE EPUSKESMAS</button>
+          <div class="ep-field-group">
+            <label class="ep-field-label">Obat Sering (1-Klik):</label>
+            <div class="ep-quick-icd-grid">
+              <button class="ep-icd-chip" data-drug-idx="11">Paracetamol 500</button>
+              <button class="ep-icd-chip" data-drug-idx="20">Amoksisilin 500</button>
+              <button class="ep-icd-chip" data-drug-idx="21">Omeprazole 20</button>
+              <button class="ep-icd-chip" data-drug-idx="29">Antasida Doen</button>
+              <button class="ep-icd-chip" data-drug-idx="8">Cetirizine 10</button>
+              <button class="ep-icd-chip" data-drug-idx="16">Ibuprofen 400</button>
+              <button class="ep-icd-chip" data-drug-idx="28">Oralit</button>
+              <button class="ep-icd-chip" data-drug-idx="30">Amlodipine 10</button>
+              <button class="ep-icd-chip" data-drug-idx="52">Metformin 500</button>
+            </div>
+          </div>
+          <div class="ep-toast-msg" id="ep-resep-toast"></div>
+        </div>
+      `;
+      document.body.appendChild(toolbar);
+
+      makeDraggable(toolbar, document.getElementById('ep-resep-header'));
+
+      const searchBox = document.getElementById('ep-search-resep');
+      searchBox.oninput = function () {
+        const q = this.value.trim().toLowerCase();
+        const selectEl = document.getElementById('ep-select-drug');
+        selectEl.innerHTML = buildDrugOptions(drugList, q);
+        const firstOpt = selectEl.querySelector('option');
+        if (firstOpt && firstOpt.value !== '') {
+          selectedIndex = parseInt(firstOpt.value, 10);
+          syncResepFields();
+        }
+      };
+
+      searchBox.onkeydown = function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          executeAddDrugToPage(getCurrentDrugData());
+        }
+      };
+
+      document.getElementById('ep-select-drug').onchange = function () {
+        selectedIndex = parseInt(this.value, 10);
+        syncResepFields();
+      };
+
+      toolbar.querySelectorAll('.ep-icd-chip[data-drug-idx]').forEach(chip => {
+        chip.onclick = function () {
+          const idx = parseInt(this.getAttribute('data-drug-idx'), 10);
+          selectedIndex = idx;
+          document.getElementById('ep-select-drug').value = idx;
+          syncResepFields();
+          executeAddDrugToPage(drugList[idx]);
+        };
+      });
+
+      document.getElementById('ep-btn-add-resep-now').onclick = () => {
+        executeAddDrugToPage(getCurrentDrugData());
+      };
+
+      document.getElementById('ep-resep-min-btn').onclick = (e) => {
+        e.stopPropagation();
+        toolbar.classList.toggle('minimized');
+      };
+    }
+
+    function buildDrugOptions(list, filterQuery) {
+      let html = '';
+      list.forEach((item, idx) => {
+        const textToSearch = `${item.nama_obat} ${item.signa} ${item.aturan_pakai} ${item.keterangan || ''}`.toLowerCase();
+        if (!filterQuery || textToSearch.includes(filterQuery)) {
+          html += `<option value="${idx}" ${idx === selectedIndex ? 'selected' : ''}>${item.no}. ${item.nama_obat} (${item.jumlah} | ${item.signa})</option>`;
+        }
+      });
+      return html || `<option value="">(Tidak ada)</option>`;
+    }
+
+    function syncResepFields() {
+      const d = drugList[selectedIndex];
+      if (!d) return;
+      document.getElementById('ep-in-drug-qty').value = d.jumlah;
+      document.getElementById('ep-in-drug-signa').value = d.signa;
+      document.getElementById('ep-select-aturan').value = d.aturan_pakai;
+      document.getElementById('ep-in-drug-ket').value = d.keterangan || '';
+    }
+
+    function getCurrentDrugData() {
+      const d = drugList[selectedIndex] || drugList[0];
+      return {
+        nama_obat: d.nama_obat,
+        jumlah: document.getElementById('ep-in-drug-qty').value || d.jumlah,
+        signa: document.getElementById('ep-in-drug-signa').value || d.signa,
+        aturan_pakai: document.getElementById('ep-select-aturan').value || d.aturan_pakai,
+        keterangan: document.getElementById('ep-in-drug-ket').value || d.keterangan || ''
+      };
+    }
+
+    function executeAddDrugToPage(drugObj, callback) {
+      const $ = window.$ || window.jQuery;
+      const obatInput = document.querySelector('input[name="obat_nama"], #obat_nama') || document.querySelector('input[placeholder*="Nama Obat"]');
+
+      if (!obatInput) {
+        showToast('⚠️ Kolom "Nama Obat" tidak ditemukan.');
+        if (callback) callback();
+        return;
+      }
+
+      showToast(`⏳ [1/3] Mencari ${drugObj.nama_obat}...`);
+      const words = drugObj.nama_obat.split(' ');
+      const searchKeyword = words[0];
+
+      let isFinished = false;
+
+      function proceedFillFields() {
+        if (isFinished) return;
+        isFinished = true;
+
+        showToast(`📝 [2/3] Mengisi ${drugObj.jumlah} ${drugObj.signa} ${drugObj.aturan_pakai}...`);
+
+        setTimeout(() => {
+          // 1. JUMLAH
+          const qtyInputs = document.querySelectorAll('input[name="ResepDetail[1][obat_jumlah]"], input[name$="[obat_jumlah]"], #ResepDetail_1_obat_jumlah');
+          qtyInputs.forEach(el => {
+            el.value = drugObj.jumlah;
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+          });
+          if ($) $('input[name$="[obat_jumlah]"], #ResepDetail_1_obat_jumlah').val(drugObj.jumlah).trigger('input').trigger('change');
+
+          // 2. SIGNA
+          const signaEls = document.querySelectorAll('input[name="signa_nama"], input[name="ResepDetail[1][obat_signa]"], input[name$="[obat_signa]"], #signa_nama');
+          signaEls.forEach(el => {
+            el.value = drugObj.signa;
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+          });
+          if ($) $('input[name="signa_nama"], input[name$="[obat_signa]"]').val(drugObj.signa).trigger('input').trigger('change');
+
+          // 3. ATURAN PAKAI
+          const aturanEls = document.querySelectorAll('select[name="ResepDetail[1][aturan_pakai]"], select[name$="[aturan_pakai]"]');
+          aturanEls.forEach(aturanSelect => {
+            if (drugObj.aturan_pakai) {
+              const targetText = drugObj.aturan_pakai.toLowerCase().trim();
+              const opt = Array.from(aturanSelect.options).find(o => o.text.toLowerCase().includes(targetText) || o.value.toLowerCase() === targetText);
+              if (opt) {
+                aturanSelect.value = opt.value;
+                aturanSelect.dispatchEvent(new Event('change', { bubbles: true }));
+              }
+            }
+          });
+
+          // 4. KETERANGAN
+          const ketEls = document.querySelectorAll('input[name="ResepDetail[1][obat_keterangan]"], input[name$="[obat_keterangan]"]');
+          ketEls.forEach(el => {
+            el.value = drugObj.keterangan || '';
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+          });
+
+          // 5. KLIK TOMBOL TAMBAH RESEP (#button_add_obat)
+          setTimeout(() => {
+            showToast(`⚡ [3/3] Memasukkan ke tabel resep...`);
+            let tambahBtn = document.getElementById('button_add_obat') || document.querySelector('#button_add_obat, button[id*="add_obat"]');
+            if (!tambahBtn) {
+              const btns = Array.from(document.querySelectorAll('button, a.btn, input[type="button"]'));
+              tambahBtn = btns.find(b => b.id === 'button_add_obat' || (b.innerText?.trim() === 'Tambah' && b.id !== 'button_add_skrining'));
+            }
+
+            if (tambahBtn) {
+              tambahBtn.click();
+              if ($) $(tambahBtn).click();
+              showToast(`🎉 [${drugObj.nama_obat}] Berhasil Ditambahkan!`);
+            }
+            if (callback) setTimeout(callback, 800);
+          }, 800);
+        }, 500);
+      }
+
+      // Jalur Autocomplete Server
+      let inst = null;
+      if ($) {
+        const $inp = $(obatInput);
+        inst = $inp.data('ui-autocomplete') || $inp.data('autocomplete');
+      }
+
+      if (inst && inst.options && inst.options.source && typeof inst.options.source === 'string') {
+        const sourceUrl = inst.options.source;
+        $.ajax({
+          url: sourceUrl,
+          data: { term: searchKeyword, 'search[obat_nama]': searchKeyword, autocomplete: 'obat' },
+          dataType: 'json',
+          success: function (data) {
+            if (Array.isArray(data) && data.length > 0) {
+              const cleanTarget = drugObj.nama_obat.toUpperCase();
+              let bestItem = data.find(it => (it.label || it.value || '').toUpperCase().includes(cleanTarget)) || data[0];
+
+              if (inst.options.select) {
+                inst.options.select.call(obatInput, new Event('autocompleteselect'), { item: bestItem });
+              }
+
+              const idInputs = document.querySelectorAll('input[name="ResepDetail[1][obat_id]"], input[name$="[obat_id]"]');
+              idInputs.forEach(el => {
+                el.value = bestItem.id || bestItem.value;
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+              });
+
+              obatInput.value = bestItem.label || bestItem.value || drugObj.nama_obat;
+              obatInput.dispatchEvent(new Event('input', { bubbles: true }));
+              obatInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+              proceedFillFields();
+              return;
+            }
+            fallbackSimulate();
+          },
+          error: fallbackSimulate
+        });
+        return;
+      }
+
+      fallbackSimulate();
+
+      function fallbackSimulate() {
+        obatInput.focus();
+        obatInput.value = searchKeyword;
+        obatInput.dispatchEvent(new Event('input', { bubbles: true }));
+        obatInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+        if ($ && inst && typeof inst.search === 'function') {
+          inst.search(searchKeyword);
+        }
+
+        let tries = 0;
+        const checkInterval = setInterval(() => {
+          tries++;
+          const visibleMenu = document.querySelector('ul.ui-autocomplete:not([style*="display: none"]), .dropdown-menu.show');
+          if (visibleMenu) {
+            const items = Array.from(visibleMenu.querySelectorAll('li, a, .ui-menu-item'));
+            if (items.length > 0) {
+              clearInterval(checkInterval);
+              const matchItem = items[0];
+              const itemEl = matchItem.querySelector('a, div, span') || matchItem;
+              itemEl.click();
+              if ($) $(itemEl).click();
+              proceedFillFields();
+              return;
+            }
+          }
+          if (tries > 25) {
+            clearInterval(checkInterval);
+            proceedFillFields();
+          }
+        }, 200);
+      }
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('ep-resep-toast');
+      if (t) {
+        t.innerText = msg;
+        t.style.display = 'block';
+        setTimeout(() => { t.style.display = 'none'; }, 3500);
+      }
+    }
+  }
+})();
