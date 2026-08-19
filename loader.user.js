@@ -1,9 +1,9 @@
 // ==UserScript==
-// @name         Bot Asisten ePuskesmas Pro (Auto-Update)
-// @namespace    https://botepuskesmas.com/
-// @version      4.2.0
-// @description  Otomasi Antrean, Anamnesa & TTV, Diagnosa BPJS, dan Resep Obat ePuskesmas (Cloud Auto-Update)
-// @author       dr. Said (Katalis Medicine)
+// @name         Tools Autoepus
+// @namespace    https://meditoons.my.id
+// @version      1.0.0
+// @description  Epus cepat anjay
+// @author       Meditoons owner
 // @match        https://*.epuskesmas.id/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_addStyle
