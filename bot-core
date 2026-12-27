@@ -687,11 +687,99 @@
       sistitis: { group: '8. Saluran Kemih & Reproduksi', title: 'N30.0 – Sistitis Akut', keluhanUtama: 'Nyeri perut bawah saat BAK', keluhanTambahan: 'Anyang-anyangan, urin agak keruh', lamaHari: 2, suhu: 37.4, edukasi: 'Banyak minum air putih hangat, kompres hangat perut bawah.' }
     };
 
-    let templates = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') || { ...DEFAULT_TEMPLATES };
+    let templates = loadTemplates();
+    let draftKey = null; // Template baru yang isinya belum pernah disimpan
     let currentCategory = 'dewasa';
     let selectedKey = Object.keys(templates)[0] || 'gea';
 
     renderUnifiedToolbar();
+
+    // Tab lain mengubah template: segarkan daftar tanpa mengganggu isian di tab ini
+    window.addEventListener('storage', (e) => {
+      if (e.key !== STORAGE_KEY || !e.newValue) return;
+      templates = loadTemplates();
+      const selectEl = document.getElementById('ep-select-disease');
+      const searchEl = document.getElementById('ep-search-anamnesa');
+      if (!selectEl || !searchEl) return;
+      selectEl.innerHTML = buildTemplateOptions(templates, searchEl.value.trim().toLowerCase());
+      if (!templates[selectedKey] && selectEl.value) {
+        selectedKey = selectEl.value;
+        syncFieldsFromSelectedTemplate();
+      }
+    });
+
+    function isPlainObject(v) {
+      return !!v && typeof v === 'object' && !Array.isArray(v);
+    }
+
+    function loadTemplates() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+        if (isPlainObject(saved) && Object.keys(saved).length > 0) return saved;
+      } catch (e) {
+        console.error('⚠️ Gagal membaca template tersimpan:', e);
+      }
+      return JSON.parse(JSON.stringify(DEFAULT_TEMPLATES));
+    }
+
+    // Selalu ubah data TERBARU dari penyimpanan, supaya tab lama tidak menimpa
+    // template yang baru ditambahkan dari tab lain.
+    function updateTemplates(mutate) {
+      const latest = loadTemplates();
+      mutate(latest);
+      const json = JSON.stringify(latest);
+      try {
+        localStorage.setItem(STORAGE_KEY, json);
+        if (localStorage.getItem(STORAGE_KEY) !== json) throw new Error('Data tidak tertulis');
+      } catch (e) {
+        console.error('⚠️ Gagal menyimpan template:', e);
+        alert('⚠️ Template GAGAL disimpan di browser ini.\n\n' + e.message);
+        return false;
+      }
+      templates = latest;
+      // Loader menyalin data ini ke penyimpanan Tampermonkey sebagai cadangan
+      document.dispatchEvent(new Event('ep-templates-saved'));
+      return true;
+    }
+
+    function readTextFields() {
+      return {
+        keluhanUtama: document.getElementById('ep-in-keluhan-utama').value.trim(),
+        keluhanTambahan: document.getElementById('ep-in-keluhan-tambahan').value.trim(),
+        lamaHari: parseInt(document.getElementById('ep-in-hari').value, 10) || 2,
+        edukasi: document.getElementById('ep-in-edukasi').value.trim()
+      };
+    }
+
+    function exportTemplates() {
+      const blob = new Blob([JSON.stringify(loadTemplates(), null, 2)], { type: 'application/json' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'template-anamnesa.json';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      showToast('⬇️ File template diunduh. Impor file ini di komputer lain.');
+    }
+
+    async function importTemplates(file) {
+      let data = null;
+      try {
+        data = JSON.parse(await file.text());
+      } catch (e) {}
+      const keys = isPlainObject(data)
+        ? Object.keys(data).filter(k => isPlainObject(data[k]) && typeof data[k].title === 'string' && data[k].title.trim())
+        : [];
+      if (keys.length === 0) {
+        alert('⚠️ File ini bukan file template yang valid.');
+        return;
+      }
+      if (!confirm(`Impor ${keys.length} template? Template yang sama akan diganti dengan isi file.`)) return;
+      if (!updateTemplates(all => keys.forEach(k => { all[k] = data[k]; }))) return;
+      renderUnifiedToolbar();
+      showToast(`✅ ${keys.length} template berhasil diimpor!`);
+    }
 
     function renderUnifiedToolbar() {
       const old = document.getElementById('ep-anamnesa-toolbar');
@@ -764,6 +852,11 @@
             <button class="ep-btn-secondary" id="ep-btn-save-template">💾 Simpan Template</button>
             <button class="ep-btn-danger-sm" id="ep-btn-delete-template" title="Hapus template ini">🗑️ Hapus</button>
           </div>
+          <div class="ep-action-row">
+            <button class="ep-btn-secondary" id="ep-btn-export-template" title="Unduh semua template sebagai file">⬇️ Ekspor</button>
+            <button class="ep-btn-secondary" id="ep-btn-import-template" title="Masukkan template dari file">⬆️ Impor</button>
+            <input type="file" id="ep-in-import-file" accept=".json,application/json" style="display:none;">
+          </div>
 
           <div class="ep-toast-msg" id="ep-at-toast"></div>
         </div>
@@ -805,7 +898,7 @@
         const newTitle = prompt('Masukkan Kode ICD-10 & Nama Penyakit:');
         if (newTitle && newTitle.trim()) {
           const newKey = 'custom_' + Date.now();
-          templates[newKey] = {
+          const newTemplate = {
             group: groupName.trim(),
             title: newTitle.trim(),
             keluhanUtama: newTitle.trim(),
@@ -814,37 +907,36 @@
             suhu: 36.5,
             edukasi: 'Minum obat teratur dan istirahat cukup.'
           };
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(templates));
+          if (!updateTemplates(all => { all[newKey] = newTemplate; })) return;
           selectedKey = newKey;
+          draftKey = newKey;
           renderUnifiedToolbar();
-          showToast('✅ Penyakit baru berhasil ditambahkan!');
+          showToast('✅ Ditambahkan! Lengkapi isinya, lalu klik 💾 Simpan Template.');
         }
       };
 
       // Simpan Perubahan Template Mandiri
       document.getElementById('ep-btn-save-template').onclick = () => {
-        const tpl = templates[selectedKey];
-        if (!tpl) return;
+        if (!templates[selectedKey]) return;
 
-        tpl.keluhanUtama = document.getElementById('ep-in-keluhan-utama').value.trim();
-        tpl.keluhanTambahan = document.getElementById('ep-in-keluhan-tambahan').value.trim();
-        tpl.lamaHari = parseInt(document.getElementById('ep-in-hari').value, 10) || 2;
-        tpl.suhu = parseFloat(document.getElementById('ep-in-suhu').value) || 36.5;
-        tpl.edukasi = document.getElementById('ep-in-edukasi').value.trim();
+        const changes = readTextFields();
+        changes.suhu = parseFloat(document.getElementById('ep-in-suhu').value) || 36.5;
 
         const s = parseInt(document.getElementById('ep-in-sistole').value, 10);
         const d = parseInt(document.getElementById('ep-in-diastole').value, 10);
-        if (s) tpl.sistoleOverride = s;
-        if (d) tpl.diastoleOverride = d;
+        if (s) changes.sistoleOverride = s;
+        if (d) changes.diastoleOverride = d;
 
         const tb = parseFloat(document.getElementById('ep-in-tb').value);
         const bb = parseFloat(document.getElementById('ep-in-bb').value);
         const lp = parseFloat(document.getElementById('ep-in-lp').value);
-        if (tb) tpl.tbOverride = tb;
-        if (bb) tpl.bbOverride = bb;
-        if (lp) tpl.lpOverride = lp;
+        if (tb) changes.tbOverride = tb;
+        if (bb) changes.bbOverride = bb;
+        if (lp) changes.lpOverride = lp;
 
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(templates));
+        const base = templates[selectedKey];
+        if (!updateTemplates(all => { all[selectedKey] = { ...base, ...all[selectedKey], ...changes }; })) return;
+        if (draftKey === selectedKey) draftKey = null;
         showToast('💾 Template tersimpan permanen!');
       };
 
@@ -855,19 +947,42 @@
           return;
         }
         if (confirm(`Hapus template "${templates[selectedKey]?.title}"?`)) {
-          delete templates[selectedKey];
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(templates));
+          if (!updateTemplates(all => { delete all[selectedKey]; })) return;
           selectedKey = Object.keys(templates)[0];
           renderUnifiedToolbar();
           showToast('🗑️ Template dihapus.');
         }
       };
 
-      document.getElementById('ep-btn-fill-now').onclick = executeFillToPage;
+      document.getElementById('ep-btn-export-template').onclick = exportTemplates;
+      const importInput = document.getElementById('ep-in-import-file');
+      document.getElementById('ep-btn-import-template').onclick = () => importInput.click();
+      importInput.onchange = () => {
+        if (importInput.files[0]) importTemplates(importInput.files[0]);
+        importInput.value = '';
+      };
+
+      document.getElementById('ep-btn-fill-now').onclick = () => {
+        // Template baru yang belum disimpan: tawarkan simpan teksnya (tanpa TTV pasien)
+        if (draftKey && draftKey === selectedKey && templates[draftKey]) {
+          const key = draftKey;
+          const text = readTextFields();
+          const base = templates[key];
+          if (confirm(`Isi template baru "${base.title}" belum disimpan. Simpan keluhan & edukasinya sekarang?`)
+              && updateTemplates(all => { all[key] = { ...base, ...all[key], ...text }; })) {
+            draftKey = null;
+          }
+        }
+        executeFillToPage();
+      };
       document.getElementById('ep-at-min-btn').onclick = (e) => {
         e.stopPropagation();
         toolbar.classList.toggle('minimized');
       };
+    }
+
+    function escapeHtml(v) {
+      return String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
     }
 
     function buildTemplateOptions(dict, filterQuery) {
@@ -884,9 +999,9 @@
 
       let html = '';
       Object.keys(groups).forEach(gName => {
-        html += `<optgroup label="🏷️ ${gName}">`;
+        html += `<optgroup label="🏷️ ${escapeHtml(gName)}">`;
         groups[gName].forEach(item => {
-          html += `<option value="${item.key}" ${item.key === selectedKey ? 'selected' : ''}>${item.tpl.title}</option>`;
+          html += `<option value="${escapeHtml(item.key)}" ${item.key === selectedKey ? 'selected' : ''}>${escapeHtml(item.tpl.title)}</option>`;
         });
         html += `</optgroup>`;
       });
